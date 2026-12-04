@@ -78,7 +78,12 @@ function SafeZone.GetInputMode(): InputMode
 	return _activeInputMode
 end
 
-function SafeZone.GetMetrics(): SafeMetrics
+-- Metrics are recomputed only when something actually changed (viewport,
+-- topbar inset, input mode). Views call GetMetrics() on every sync, so the
+-- StarterGui/TopbarInset probing below must not run per call.
+local _cachedMetrics: SafeMetrics? = nil
+
+local function computeMetrics(): SafeMetrics
 	local cam = workspace.CurrentCamera
 	local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
 	local isTouch = (_activeInputMode == "Touch") or (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
@@ -124,6 +129,13 @@ function SafeZone.GetMetrics(): SafeMetrics
 		BottomRightOffsetY = if isTouch then -154 else -18,
 		MinTouchTarget = 48,
 	}
+end
+
+function SafeZone.GetMetrics(): SafeMetrics
+	if not _cachedMetrics then
+		_cachedMetrics = computeMetrics()
+	end
+	return _cachedMetrics :: SafeMetrics
 end
 
 function SafeZone.EnforceTouchTarget(target: GuiObject, minPx: number?): UISizeConstraint
@@ -212,7 +224,8 @@ function SafeZone.Init()
 	_activeInputMode = detectInputMode(nil)
 
 	local function notify()
-		_changed:Fire(SafeZone.GetMetrics())
+		_cachedMetrics = computeMetrics()
+		_changed:Fire(_cachedMetrics)
 	end
 	local camConn: RBXScriptConnection? = nil
 	local function watchCam(cam: Camera?)
@@ -246,6 +259,7 @@ function SafeZone.Destroy()
 		c:Disconnect()
 	end
 	table.clear(_conns)
+	_cachedMetrics = nil
 	_initialized = false
 end
 

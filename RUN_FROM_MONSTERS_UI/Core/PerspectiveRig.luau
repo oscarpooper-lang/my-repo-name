@@ -239,10 +239,29 @@ local function stepSpringVec3(
 	return nextPos, nextVel
 end
 
+-- Cached HumanoidRootPart, refreshed only when the character changes, so the
+-- per-frame update never walks Character/FindFirstChild while settled.
+local _hrpChar: Model? = nil
+local _hrpCache: BasePart? = nil
+
 local function updateRig(dt: number)
 	local clampedDt = math.min(dt, 1 / 20)
 	local cam = workspace.CurrentCamera
 	if not cam then
+		return
+	end
+
+	-- Nothing mounted in 3D (touch mode, 2D fallback, all slots hidden):
+	-- skip the spring math, mouse probe and frustum loop entirely.
+	local any3D = false
+	for _, slot in pairs(_slots) do
+		if slot.Is3D and slot.Enabled then
+			any3D = true
+			break
+		end
+	end
+	if not any3D then
+		_hasLastCam = false
 		return
 	end
 
@@ -281,8 +300,21 @@ local function updateRig(dt: number)
 	-- Character lateral strafe banking from real HumanoidRootPart velocity if available
 	local player = Players.LocalPlayer
 	local char = if player then player.Character else nil
-	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
-	if hrp and hrp:IsA("BasePart") then
+	if char ~= _hrpChar then
+		_hrpChar = char
+		local found = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if found and found:IsA("BasePart") then
+			_hrpCache = found
+		else
+			_hrpCache = nil
+		end
+	end
+	local hrp = _hrpCache
+	if hrp and not hrp.Parent then
+		_hrpCache = nil
+		hrp = nil
+	end
+	if hrp then
 		local vel = hrp.AssemblyLinearVelocity
 		local lateral = vel:Dot(right)
 		local forward = vel:Dot(look)

@@ -18,9 +18,15 @@ export type SpinEntry = {
 	Focused: boolean,
 	Frozen: boolean,
 	Angle: number,
+	-- Cached orbit radius / camera height, resolved once at registration:
+	-- the spin loop only ever wrote these values back, never changed them.
+	Dist: number,
+	CamY: number,
 }
 
 local ViewportPool = {}
+
+local ORIGIN = Vector3.new(0, 0, 0)
 
 local _pool: { ViewportFrame } = {}
 local _spinners: { [any]: SpinEntry } = {}
@@ -60,10 +66,7 @@ local function ensureSpinLoop()
 			local cam = entry.Viewport.CurrentCamera
 			if cam then
 				local rad = math.rad(entry.Angle)
-				local dist = cam.CFrame.Position.Magnitude
-				if dist < 0.5 then dist = 6 end
-				local y = cam.CFrame.Position.Y
-				cam.CFrame = CFrame.new(Vector3.new(math.sin(rad) * dist, y, math.cos(rad) * dist), Vector3.new(0, 0, 0))
+				cam.CFrame = CFrame.new(Vector3.new(math.sin(rad) * entry.Dist, entry.CamY, math.cos(rad) * entry.Dist), ORIGIN)
 			end
 		end
 
@@ -143,6 +146,9 @@ function ViewportPool.RegisterSpin(vp: ViewportFrame, speedDegPerSec: number?, f
 }
 	local token = newproxy(false)
 	local world = vp:FindFirstChildOfClass("WorldModel") or Instance.new("WorldModel")
+	local cam = vp.CurrentCamera
+	local dist = if cam then cam.CFrame.Position.Magnitude else 0
+	if dist < 0.5 then dist = 6 end
 	local entry: SpinEntry = {
 		Viewport = vp,
 		RootPart = nil,
@@ -151,6 +157,8 @@ function ViewportPool.RegisterSpin(vp: ViewportFrame, speedDegPerSec: number?, f
 		Focused = focused == true,
 		Frozen = false,
 		Angle = 0,
+		Dist = dist,
+		CamY = if cam then cam.CFrame.Position.Y else 0,
 	}
 	_spinners[token] = entry
 	ensureSpinLoop()

@@ -35,7 +35,6 @@ function LockerView.New(modalParent: Instance)
 	local rowTrove = Trove.New()
 	local function rebuild()
 		rowTrove:Clean()
-		rowTrove = Trove.New()
 		for _, c in ipairs(list:GetChildren()) do
 			if c:IsA("GuiObject") then c:Destroy() end
 		end

@@ -180,6 +180,12 @@ function UIStore.DeepEqual(a: any, b: any, depth: number?): boolean
 	if d >= 4 then
 		return false
 	end
+	-- Fast path: sequence-likes (ability lists, catalogs, radar points) reject
+	-- on length alone. A length mismatch can never hide a real diff in the
+	-- other direction — equality still falls through to the full compare.
+	if #a ~= #b then
+		return false
+	end
 	for k, va in pairs(a) do
 		if not UIStore.DeepEqual(va, b[k], d + 1) then
 			return false

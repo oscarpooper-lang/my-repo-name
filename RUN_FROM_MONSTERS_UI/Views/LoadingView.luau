@@ -134,13 +134,15 @@ function LoadingView.New(playerGui: Instance)
 	local function startTipCycle()
 		tipSerial += 1
 		local mine = tipSerial
-		task.spawn(function()
-			while tipSerial == mine and gui.Enabled and gui.Parent do
-				tipLbl.Text = TIPS[tipIdx]
-				tipIdx = (tipIdx % #TIPS) + 1
-				task.wait(3.5)
+		local function tick()
+			if tipSerial ~= mine or not gui.Enabled or not gui.Parent then
+				return
 			end
-		end)
+			tipLbl.Text = TIPS[tipIdx]
+			tipIdx = (tipIdx % #TIPS) + 1
+			task.delay(3.5, tick)
+		end
+		tick()
 	end
 
 	local function shutterReveal()

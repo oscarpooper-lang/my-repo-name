@@ -113,6 +113,13 @@ local function addCornerBrackets(parent: GuiObject, accent: Color3, len: number)
 end
 
 function SurfaceFX.ApplyTactileMaterial(frame: GuiObject, opts: MaterialOptions?): Frame
+	-- Idempotent: material dressing is construction-time work. A second call on
+	-- the same frame returns the existing sheen instead of stacking ~15 more
+	-- instances (glass, scanlines, brackets, conduit) on top of the first set.
+	local already = frame:FindFirstChild("SurfaceFX_GlassSheen")
+	if already and already:IsA("Frame") then
+		return already
+	end
 	local accent = (opts and opts.Accent) or Color3.fromHex("#48E0FF")
 	local useScanlines = if opts and opts.Scanlines ~= nil then opts.Scanlines else true
 	local useBrackets = if opts and opts.Brackets ~= nil then opts.Brackets else true
@@ -248,6 +255,25 @@ function SurfaceFX.AttachTilt3D(target: GuiObject, opts: Tilt3DOptions?): () -> 
 	local baseDepthPos = if depthChild then depthChild.Position else nil
 	local hovered = false
 	local renderConn: RBXScriptConnection? = nil
+	-- GuiInset is frame-invariant during a hover; resolve once per MouseEnter
+	-- instead of walking the ancestor chain + pcall every rendered frame.
+	local hoverInsetX = 0
+	local hoverInsetY = 0
+
+	local function refreshHoverInset()
+		hoverInsetX = 0
+		hoverInsetY = 0
+		local sg = target:FindFirstAncestorOfClass("ScreenGui")
+		if sg and not (sg :: ScreenGui).IgnoreGuiInset then
+			local okInset, topLeft = pcall(function()
+				return GuiService:GetGuiInset()
+			end)
+			if okInset and typeof(topLeft) == "Vector2" then
+				hoverInsetX = (topLeft :: Vector2).X
+				hoverInsetY = (topLeft :: Vector2).Y
+			end
+		end
+	end
 
 	local function isEnabled(): boolean
 		local s = UIStore.Get("Settings")
@@ -276,6 +302,7 @@ function SurfaceFX.AttachTilt3D(target: GuiObject, opts: Tilt3DOptions?): () -> 
 		hovered = true
 		Spring.Target(sc :: UIScale, 0.68, 18, { Scale = hoverScale })
 		foil.BackgroundTransparency = 0
+		refreshHoverInset()
 		if not renderConn then
 			renderConn = RunService.RenderStepped:Connect(function()
 				if not hovered or not target.Parent then
@@ -291,18 +318,8 @@ function SurfaceFX.AttachTilt3D(target: GuiObject, opts: Tilt3DOptions?): () -> 
 				end)
 				if not ok or not mPos then return end
 
-				-- Subtract Roblox Topbar GuiInset when ancestor ScreenGui does not ignore inset
-				local mx, my = mPos.X, mPos.Y
-				local sg = target:FindFirstAncestorOfClass("ScreenGui")
-				if sg and not sg.IgnoreGuiInset then
-					local okInset, topLeft = pcall(function()
-						return GuiService:GetGuiInset()
-					end)
-					if okInset and typeof(topLeft) == "Vector2" then
-						mx -= topLeft.X
-						my -= topLeft.Y
-					end
-				end
+				-- Subtract Roblox Topbar GuiInset (cached per hover; see refreshHoverInset)
+				local mx, my = mPos.X - hoverInsetX, mPos.Y - hoverInsetY
 				local nx = math.clamp(((mx - absPos.X) / absSize.X) * 2 - 1, -1, 1)
 				local ny = math.clamp(((my - absPos.Y) / absSize.Y) * 2 - 1, -1, 1)
 

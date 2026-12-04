@@ -20,6 +20,21 @@ local Trove = require(Core:WaitForChild("Trove"))
 
 local GameBridge = {}
 
+-- Clone a store list plus each entry table, so preview writes below never
+-- mutate live store state in place (same-table Set() calls are silently
+-- dropped by UIStore's DeepEqual check, starving all subscribers).
+local function cloneList(list: { any }): { any }
+	local out = table.create(#list)
+	for i, entry in ipairs(list) do
+		if type(entry) == "table" then
+			out[i] = table.clone(entry)
+		else
+			out[i] = entry
+		end
+	end
+	return out
+end
+
 --// =========================================================================
 --// 1. WIRING CONFIGURATION — EDIT ONLY THIS TABLE TO MATCH YOUR GAME!
 --// =========================================================================
@@ -369,22 +384,33 @@ function GameBridge.Init()
 				if t >= 0 then
 					UIStore.Set("RoundTimeRemaining", t)
 				end
-				-- Tick mock cooldowns
+				-- Tick mock cooldowns (skipped entirely while none are active)
 				local abilities = UIStore.Get("MonsterAbilities")
 				if type(abilities) == "table" then
-					local changed = false
+					local anyActive = false
 					for _, ab in ipairs(abilities) do
 						local rem = _mockCooldowns[ab.Id]
 						if rem and rem > 0 then
-							rem = math.max(0, rem - step)
-							_mockCooldowns[ab.Id] = rem
-							ab.Cooldown = rem
-							ab.Ready = rem <= 0
-							changed = true
+							anyActive = true
+							break
 						end
 					end
-					if changed then
-						UIStore.Set("MonsterAbilities", abilities)
+					if anyActive then
+						local nextAbilities = cloneList(abilities)
+						for _, ab in ipairs(nextAbilities) do
+							local rem = _mockCooldowns[ab.Id]
+							if rem and rem > 0 then
+								rem = math.max(0, rem - step)
+								if rem <= 0 then
+									_mockCooldowns[ab.Id] = nil
+								else
+									_mockCooldowns[ab.Id] = rem
+								end
+								ab.Cooldown = rem
+								ab.Ready = rem <= 0
+							end
+						end
+						UIStore.Set("MonsterAbilities", nextAbilities)
 					end
 				end
 			end
@@ -416,12 +442,13 @@ function GameBridge.RequestAbility(abilityId: string)
 	end
 	local abilities = UIStore.Get("MonsterAbilities")
 	if type(abilities) == "table" then
-		for _, ab in ipairs(abilities) do
+		local nextAbilities = cloneList(abilities)
+		for _, ab in ipairs(nextAbilities) do
 			if ab.Id == abilityId and ab.Ready then
 				_mockCooldowns[abilityId] = ab.CooldownMax
 				ab.Cooldown = ab.CooldownMax
 				ab.Ready = false
-				UIStore.Set("MonsterAbilities", abilities)
+				UIStore.Set("MonsterAbilities", nextAbilities)
 				if abilityId == "BREATH" then
 					GameBridge.MockFireBeam()
 				end
@@ -488,15 +515,18 @@ function GameBridge.RequestPurchase(itemId: string): { Success: boolean, Message
 	end
 	local catalog = UIStore.Get("ShopCatalog") or {}
 	local balance = UIStore.Get("CurrencyBalance") or 0
-	for _, item in ipairs(catalog) do
+	for i, item in ipairs(catalog) do
 		if item.Id == itemId then
 			if item.Owned then return { Success = false, Message = "Already owned." } end
 			if balance < item.Price then return { Success = false, Message = "Not enough coins." } end
-			item.Owned = true
-			UIStore.Patch({ CurrencyBalance = balance - item.Price, ShopCatalog = catalog })
+			local nextCatalog = cloneList(catalog)
+			local nextItem = nextCatalog[i]
+			nextItem.Owned = true
+			UIStore.Patch({ CurrencyBalance = balance - item.Price, ShopCatalog = nextCatalog })
 			local locker = UIStore.Get("LockerItems") or {}
-			table.insert(locker, { Id = item.Id, Name = item.Name, Category = item.Category, Icon = item.Icon, Equipped = false })
-			UIStore.Set("LockerItems", locker)
+			local nextLocker = cloneList(locker)
+			table.insert(nextLocker, { Id = item.Id, Name = item.Name, Category = item.Category, Icon = item.Icon, Equipped = false })
+			UIStore.Set("LockerItems", nextLocker)
 			return { Success = true, Message = "Purchased (Preview)!" }
 		end
 	end
@@ -516,12 +546,13 @@ function GameBridge.RequestEquip(itemId: string, category: string): { Success: b
 		return { Success = false, Message = "Equip service unavailable." }
 	end
 	local locker = UIStore.Get("LockerItems") or {}
-	for _, item in ipairs(locker) do
+	local nextLocker = cloneList(locker)
+	for _, item in ipairs(nextLocker) do
 		if item.Category == category then
 			item.Equipped = (item.Id == itemId)
 		end
 	end
-	UIStore.Set("LockerItems", locker)
+	UIStore.Set("LockerItems", nextLocker)
 	return { Success = true, Message = "Equipped (Preview)." }
 end
 
@@ -538,14 +569,16 @@ function GameBridge.RequestClaimQuest(questId: string): { Success: boolean, Mess
 		return { Success = false, Message = "Quest service unavailable." }
 	end
 	local quests = UIStore.Get("Quests") or {}
-	for _, q in ipairs(quests) do
+	for i, q in ipairs(quests) do
 		if q.Id == questId then
 			if q.Claimed then return { Success = false, Message = "Already claimed." } end
 			if q.Progress < q.Goal then return { Success = false, Message = "Quest not complete." } end
-			q.Claimed = true
+			local nextQuests = cloneList(quests)
+			local nextQuest = nextQuests[i]
+			nextQuest.Claimed = true
 			UIStore.Patch({
 				CurrencyBalance = (UIStore.Get("CurrencyBalance") or 0) + (q.Reward or 0),
-				Quests = quests,
+				Quests = nextQuests,
 			})
 			return { Success = true, Message = "+" .. tostring(q.Reward) .. " Coins!" }
 		end

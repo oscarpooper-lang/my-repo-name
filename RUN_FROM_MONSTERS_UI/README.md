@@ -41,6 +41,7 @@ The UI itself consumes `HideParkourHUD`, `ShowControlsHints`, `VFXQuality` (spee
 The application files passed a Luau compiler syntax check and Roblox-aware static analysis. With the open-source Luau command-line runner installed, run:
 
 ```text
+python3 tests/run_quality_gates.py
 python3 tests/run_network_test.py /path/to/luau
 python3 tests/run_animator_test.py /path/to/luau
 python3 tests/run_bindings_test.py /path/to/luau
@@ -48,6 +49,8 @@ python3 tests/run_marketplace_test.py /path/to/luau
 python3 tests/run_ui_smoke.py /path/to/luau
 python3 tests/run_ui_smoke.py /path/to/luau --touch
 ```
+
+The quality gates need only Python (strict headers, API surface, teardown coverage across all 47 modules). The other runners need a Luau CLI (`luau` or `luau-analyze`); the UI smoke suite assembles every module into one file, so it also catches cross-module require/shape mistakes.
 
 To reproduce the Roblox-aware static analysis with luau-lsp 1.70.1 and a separately downloaded Roblox `globalTypes.None.d.luau` definitions file:
 
@@ -65,7 +68,8 @@ These stand-ins check preview remote isolation, listener behavior, mock quest/pu
 - Perform live desktop, touch, gamepad and multiple screen-size tests. Some fixed-size HUDs, input focus, small-screen hit targets, modal layering, camera behavior and animation overlaps remain unverified. Adaptive scaling does not by itself guarantee usable small-screen layouts.
 - Integrate real server systems and exercise real snapshot updates, leaderstats updates, reconnects, rejected and delayed requests, concurrency and authorization. Live data initial defaults and event contracts need tailoring to the game.
 - Integrate game-side consumers for remaining settings, production marketplace verification/fulfillment, and game-specific controller/action semantics. Extend key remapping for gamepad or other game-managed inputs if needed. The user's complete original design and engineering criteria have not all been established as satisfied.
-- Profile geometry count, viewport rendering, subscriptions, tween cancellation and repeated open/close transitions on mobile. The shared animation clock reduces per-icon heartbeat connections, but cleanup, caching and adaptive quality have not been comprehensively verified.
+- Profile geometry count, viewport rendering, subscriptions, tween cancellation and repeated open/close transitions on mobile. Offline teardown is asserted (zero leaked frame connections, all ScreenGuis destroyed), but on-device profiling and adaptive quality tiers still need a Studio session.
+- Supply content the code cannot generate: fill `UISounds.Ids` with real asset IDs (the UI is silent until then) and upload the icon atlas referenced by `IconRegistry.ATLAS_ASSET_ID` (currently `rbxassetid://0`, so badges render as styled placeholders; 11 entries are explicitly tagged `PH`).
 - Test each dock button, all tabs, item selection, purchase confirmation/cancel, equip, quest claim, sliders/toggles, role/phase switching, touch hold/release, spectate, return request, repeated construction/destruction, and server failures in Studio. Verify no mock data leaks into live mode.
 
 The sample data is explicit preview content and is not a claim about any user's actual game state.
