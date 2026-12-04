@@ -8,6 +8,10 @@ Runs in pure Python (no external binaries required) and verifies:
   4. Balanced Luau brackets/parentheses across all .luau files
   5. Every View implements Destroy teardown
   6. All Python test runners compile cleanly
+  7. AAA engine modules (PerspectiveRig, DistortionFX, SurfaceFX, GameFeel) present & wired
+  8. AAA precision & Studio-safety checks
+  9. Horror-chrome art direction primitives, tokens & dock wiring
+  10. Deleted legacy modules stay deleted (no resurrected files or requires)
 """
 import pathlib
 import py_compile
@@ -33,8 +37,8 @@ for shim_name in ("UITheme.luau", "UIAnimator.luau"):
     if len(txt) > 350 or 'WaitForChild("Core")' not in txt:
         errors.append(f"[SHIM] {shim_name} is not a thin shim delegating to Core/")
 
-# Gate 3: No module in Core/, Components/, Controllers/, Views/, Mesh3D/ should require Root UITheme/UIAnimator
-for folder in ("Core", "Components", "Controllers", "Views", "Mesh3D"):
+# Gate 3: No module in Core/, Components/, Controllers/, Views/ should require Root UITheme/UIAnimator
+for folder in ("Core", "Components", "Controllers", "Views"):
     for f in sorted((root / folder).glob("*.luau")):
         txt = f.read_text(encoding="utf-8")
         if re.search(r'Root:WaitForChild\(["\'](UITheme|UIAnimator)["\']\)', txt):
@@ -112,10 +116,25 @@ if "UIKit.SlantedTab(" not in dock_txt or "LobbyTabBar" not in dock_txt:
 if "UIKit.BannerStrip(" not in dock_txt:
     errors.append("[CHROME] LobbyDock missing horror title strip")
 
+# Gate 10: Deleted legacy modules stay deleted (audit: 4,209 dead lines removed)
+for gone in ("Views/LobbyView.luau", "Components/UIComponents.luau", "Components/Button.luau",
+             "Components/Card.luau", "Components/Modal.luau", "Mesh3DForge.luau",
+             "Mesh3D/GeometryBuilders.luau", "Mesh3D/ViewportPool.luau",
+             "Controllers/InputBindings.luau", "UINetwork.luau"):
+    if (root / gone).exists():
+        errors.append(f"[LEGACY] Deleted legacy path resurrected: {gone}")
+for f in luau_files:
+    txt = f.read_text(encoding="utf-8")
+    for name in ("UIComponents", "Mesh3DForge", "UINetwork", "GeometryBuilders", "ViewportPool", "LobbyView"):
+        if re.search(r'WaitForChild\(["\']' + name + r'["\']\)', txt):
+            errors.append(f"[LEGACY] {f.relative_to(root)} requires deleted module {name}")
+    if re.search(r'Controllers["\']?\s*\)?:WaitForChild\(["\']InputBindings["\']\)', txt):
+        errors.append(f"[LEGACY] {f.relative_to(root)} requires deleted module InputBindings")
+
 if errors:
     print("QUALITY GATES FAILED:")
     for e in errors:
         print("  -", e)
     sys.exit(1)
 
-print(f"PASS: All 9 quality gates passed across {len(luau_files)} --!strict Luau modules.")
+print(f"PASS: All 10 quality gates passed across {len(luau_files)} --!strict Luau modules.")

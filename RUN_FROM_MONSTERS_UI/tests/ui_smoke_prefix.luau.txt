@@ -124,7 +124,7 @@ function instanceMethods:FindFirstChild(name, recursive)
     if recursive then for _, child in ipairs(self._children) do local found=child:FindFirstChild(name,true); if found then return found end end end
     return nil
 end
-function instanceMethods:WaitForChild(name) local child=self:FindFirstChild(name); assert(child, "missing " .. name .. " under " .. self.Name); return child end
+function instanceMethods:WaitForChild(name, timeout) local child=self:FindFirstChild(name); if child then return child end; if timeout ~= nil then return nil end; assert(child, "missing " .. name .. " under " .. self.Name); return child end
 function instanceMethods:FindFirstChildOfClass(class) for _,c in ipairs(self._children) do if c:IsA(class) then return c end end return nil end
 function instanceMethods:GetPropertyChangedSignal(prop) local s=self._changes[prop]; if not s then s=signal(); self._changes[prop]=s end; return s end
 function instanceMethods:GetAttributeChangedSignal(attr) local key="Attr:"..tostring(attr); local s=self._changes[key]; if not s then s=signal(); self._changes[key]=s end; return s end

@@ -12,8 +12,8 @@ Horror-chrome style: near-black panels, thin signal-red strokes, gold active sta
 
 ## Installation
 
-1. Create `ReplicatedStorage/RUN_FROM_MONSTERS_UI`. Insert each of `UITheme`, `Mesh3DForge`, `UINetwork`, and `UIAnimator` from the root files as a ModuleScript (without the `.luau` extension).
-2. Create folders `Components`, `Views`, and `Controllers` inside that folder. Insert each application's file from the corresponding directory as a ModuleScript, named without `.luau`.
+1. Create `ReplicatedStorage/RUN_FROM_MONSTERS_UI`. Insert `GameBridge` from the root files as a ModuleScript (without the `.luau` extension). (`UITheme` and `UIAnimator` also exist at root as thin legacy shims; new installs should require `Core/UITheme` and `Core/UIAnimator` instead.)
+2. Create folders `Core`, `Components`, `Views`, and `Controllers` inside that folder. Insert each application's file from the corresponding directory as a ModuleScript, named without `.luau`.
 3. Add `ClientBootstrap.client.luau` as a LocalScript in `StarterPlayer/StarterPlayerScripts`, named `ClientBootstrap`. Do not put it under ReplicatedStorage.
 4. Run a Studio play test. If no usable `StateSync` or `RoundFeedback` RemoteEvent exists, the local preview selector appears. HIDE/SHOW collapses its toolbar. The selector supports Lobby, Deploying, Runner, Monster, Ended and Spectate, plus mock events. Preview does not send any remote requests, even if some real remotes exist. Preview data and rewards are only local and temporary.
 
@@ -21,7 +21,7 @@ Use the files in this archive together, replacing previous chat copies. The `tes
 
 ## Network integration — provisional, not a backend implementation
 
-Remote names are searched recursively under ReplicatedStorage. The actual game must implement and validate the contracts, or adapt `UINetwork`:
+Remote names are searched recursively under ReplicatedStorage (once at startup, plus live re-discovery when remotes arrive late). The actual game must implement and validate the contracts, or adapt `GameBridge` (`GameBridge.CONFIG` is the only table that needs editing):
 
 - `StateSync` (RemoteEvent): sends a snapshot table of client-visible state. `RoundFeedback` (RemoteEvent) sends an event-name string and a payload table.
 - `PunchRemote` (RemoteEvent): `(charge, released)`. `GodzillaCommandEvent` (RemoteEvent): an ability ID. `RunnerAction` (RemoteEvent): a runner action ID. The server must independently validate role, timing, cooldowns, location, targets and action eligibility.
@@ -54,7 +54,7 @@ python3 tests/run_ui_smoke.py /path/to/luau
 python3 tests/run_ui_smoke.py /path/to/luau --touch
 ```
 
-The quality gates need only Python (strict headers, API surface, teardown coverage across all 48 modules). The other runners need a Luau CLI (`luau` or `luau-analyze`); the UI smoke suite assembles every module into one file, so it also catches cross-module require/shape mistakes.
+The quality gates need only Python (strict headers, API surface, teardown coverage across all 38 modules). The other runners need a Luau CLI (`luau` or `luau-analyze`); the UI smoke suite assembles every module into one file, so it also catches cross-module require/shape mistakes.
 
 To reproduce the Roblox-aware static analysis with luau-lsp 1.70.1 and a separately downloaded Roblox `globalTypes.None.d.luau` definitions file:
 

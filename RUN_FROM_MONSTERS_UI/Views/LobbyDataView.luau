@@ -125,6 +125,16 @@ function LobbyDataView.New(modalParent: Instance, kind: "QUESTS" | "LEADERBOARD"
 
 	trove:Add(UIStore.OnChange(if isQuests then "Quests" else "Leaderboard", rebuild, true))
 
+	-- Live claims resolve asynchronously; refresh quest rows on resolution
+	-- so the CLAIMED state lands without a manual reopen. Preview stays sync.
+	if isQuests then
+		trove:Add(UIStore.OnEvent("RequestResolved", function(payload: any)
+			if type(payload) == "table" and type(payload.Key) == "string" and string.sub(payload.Key, 1, 6) == "CLAIM/" then
+				rebuild()
+			end
+		end))
+	end
+
 	return {
 		Open = function() rebuild(); modal:Open() end,
 		Close = function() modal:Close() end,

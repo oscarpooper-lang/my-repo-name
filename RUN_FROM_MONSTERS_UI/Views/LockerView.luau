@@ -92,6 +92,14 @@ function LockerView.New(modalParent: Instance)
 
 	trove:Add(UIStore.OnChange("LockerItems", rebuild, true))
 
+	-- Live equips resolve asynchronously; refresh rows on resolution so the
+	-- EQUIPPED state lands without a manual reopen. Preview stays sync.
+	trove:Add(UIStore.OnEvent("RequestResolved", function(payload: any)
+		if type(payload) == "table" and type(payload.Key) == "string" and string.sub(payload.Key, 1, 6) == "EQUIP/" then
+			rebuild()
+		end
+	end))
+
 	return {
 		Open = function() rebuild(); modal:Open() end,
 		Close = function() modal:Close() end,

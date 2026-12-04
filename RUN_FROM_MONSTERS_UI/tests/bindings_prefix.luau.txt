@@ -1,20 +1,28 @@
--- Small input-binding stand-in; it does not emulate Roblox input events.
+-- InputController stand-in: fake UIStore + players/user-input mocks.
 local state = {}
-local network = {}
-function network.Get(key) return state[key] end
-function network.SetLocal(key, value) state[key] = value end
+local store = {}
+function store.Get(key) return state[key] end
+function store.Set(key, value) state[key] = value end
 local player = {attributes={}}
 function player:SetAttribute(key, value) self.attributes[key] = value end
 function player:GetAttribute(key) return self.attributes[key] end
-local root = {}
-function root:WaitForChild(name) return name end
-local storage = {}
-function storage:WaitForChild(name) return root end
+local modeSignal = {callbacks={}}
+function modeSignal:Connect(fn)
+    local slot = {fn=fn, connected=true}
+    table.insert(self.callbacks, slot)
+    return {Disconnect=function() slot.connected=false end}
+end
+function modeSignal:Fire(...) for _, s in ipairs(self.callbacks) do if s.connected then s.fn(...) end end end
+local userInput = {TouchEnabled=false, KeyboardEnabled=true, GamepadEnabled=false, LastInputTypeChanged=modeSignal}
+function userInput:GetLastInputType() error("no input yet") end
 local game = {}
 function game:GetService(name)
-    if name == "ReplicatedStorage" then return storage end
     if name == "Players" then return {LocalPlayer=player} end
+    if name == "UserInputService" then return userInput end
 end
-local require = function(name) return network end
-local Enum = {UserInputType = {MouseButton1 = "M1", MouseButton2 = "M2", Keyboard = "Keyboard"}}
-local function loadBindings()
+local core = {}
+function core:WaitForChild(name) return core end
+local script = {Parent={Parent=core}}
+local require = function(_) return store end
+local Enum = {UserInputType={Touch="Touch",Gamepad1="G1",Gamepad2="G2",Gamepad3="G3",Gamepad4="G4",Keyboard="Keyboard",MouseButton1="M1",MouseButton2="M2",MouseMovement="MM"}, KeyCode={ButtonL2="L2",ButtonR2="R2",ButtonB="B",ButtonX="X",ButtonY="Y",ButtonL1="L1",ButtonR1="R1",DPadUp="DU"}}
+local function loadController()

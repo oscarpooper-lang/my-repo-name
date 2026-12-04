@@ -1,48 +1,119 @@
--- Minimal deterministic stand-in for network logic tests only, not the Roblox engine.
-local clockSignal = { callbacks = {} }
-function clockSignal:Connect(fn)
-    local slot = {fn = fn, connected = true}
-    table.insert(self.callbacks, slot)
-    return {Disconnect = function() slot.connected = false end}
-end
-function clockSignal:tick(dt)
-    for _, slot in ipairs(self.callbacks) do if slot.connected then slot.fn(dt) end end
-end
-local sent = 0
-local partialRemote = {Name = "PunchRemote"}
-function partialRemote:IsA(name) return name == "RemoteEvent" end
-function partialRemote:FireServer(...) sent += 1 end
-local storage = {}
-function storage:FindFirstChild(name, recursive) if name == "PunchRemote" then return partialRemote end return nil end
-local player = {}
-function player:FindFirstChildOfClass(name) return nil end
-function player:FindFirstChild(name) return nil end
-local players = {LocalPlayer = player}
-local runService = {Heartbeat = clockSignal}
-local services = {Players=players, ReplicatedStorage=storage, RunService=runService}
-local game = {}
-function game:GetService(name) return services[name] end
-local workspace = {}
-function workspace:GetServerTimeNow() return 100 end
+-- GameBridge live-path stand-in: real Core/UIStore + Core/Trove, mocked engine.
+-- Deterministic task queues: task.spawn/task.delay enqueue; the suffix flushes.
+local spawned = {}
+local delayed = {}
 local task = {}
-function task.delay(seconds, fn) end
-local Instance = {}
-function Instance.new(className)
-    assert(className == "BindableEvent", className)
-    local signal = {callbacks = {}}
-    function signal:Connect(fn)
+function task.spawn(fn, ...)
+    assert(type(fn) == "function", "task.spawn needs a function")
+    table.insert(spawned, {fn = fn, args = {...}})
+end
+function task.delay(_sec, fn, ...)
+    table.insert(delayed, {fn = fn, args = {...}})
+    return nil
+end
+function task.cancel(_th) end
+local function flushSpawn()
+    while #spawned > 0 do
+        local batch = spawned
+        spawned = {}
+        for _, job in ipairs(batch) do job.fn(table.unpack(job.args)) end
+    end
+end
+local function flushDelay()
+    local batch = delayed
+    delayed = {}
+    for _, job in ipairs(batch) do job.fn(table.unpack(job.args)) end
+end
+
+local function makeSignal()
+    local sig = {callbacks = {}}
+    function sig:Connect(fn)
         local slot = {fn = fn, connected = true}
         table.insert(self.callbacks, slot)
         return {Disconnect = function() slot.connected = false end}
     end
-    local event = {Event = signal}
-    function event:Fire(...)
-        for _, slot in ipairs(table.clone(signal.callbacks)) do if slot.connected then slot.fn(...) end end
+    function sig:Fire(...)
+        for _, slot in ipairs(table.clone(self.callbacks)) do
+            if slot.connected then slot.fn(...) end
+        end
     end
-    function event:Destroy()
-        for _, slot in ipairs(signal.callbacks) do slot.connected = false end
-    end
-    return event
+    return sig
 end
-local warn = function(...) print(...) end
-local function loadNetwork()
+
+local function makeInstance(name)
+    local inst = {Name = name, _attrs = {}, _attrSigs = {}}
+    function inst:GetAttribute(k) return self._attrs[k] end
+    function inst:SetAttribute(k, v) self._attrs[k] = v end
+    function inst:GetAttributeChangedSignal(k)
+        if not self._attrSigs[k] then self._attrSigs[k] = makeSignal() end
+        return self._attrSigs[k]
+    end
+    return inst
+end
+
+local remotes = {}
+local storage = makeInstance("ReplicatedStorage")
+function storage:FindFirstChild(name, _recursive) return remotes[name] end
+function storage:WaitForChild(name, _timeout) return remotes[name] end
+
+local playerGuiArmed = false
+local playerGuiDict = {}
+local playerGui = makeInstance("PlayerGui")
+function playerGui:FindFirstChild(name, _recursive) return playerGuiDict[name] or remotes[name] end
+function playerGui:WaitForChild(name, _timeout) return playerGuiDict[name] or remotes[name] end
+
+local player = makeInstance("LocalPlayer")
+player.Character = nil
+player.CharacterAdded = makeSignal()
+player.ChildAdded = makeSignal()
+function player:FindFirstChild(_name) return nil end
+function player:FindFirstChildOfClass(cls)
+    if cls == "PlayerGui" and playerGuiArmed then return playerGui end
+    return nil
+end
+
+local heartbeat = makeSignal()
+local services = {
+    Players = {LocalPlayer = player},
+    ReplicatedStorage = storage,
+    RunService = {Heartbeat = heartbeat},
+}
+local game = {}
+function game:GetService(name) return services[name] end
+
+local function makeRemoteEvent(name)
+    local ev = makeInstance(name)
+    ev.OnClientEvent = makeSignal()
+    ev.fired = {}
+    function ev:IsA(cls) return cls == "RemoteEvent" end
+    function ev:FireServer(...) table.insert(self.fired, {...}) end
+    return ev
+end
+local function makeRemoteFunction(name, impl)
+    local fn = makeInstance(name)
+    fn.calls = {}
+    fn.impl = impl
+    function fn:IsA(cls) return cls == "RemoteFunction" end
+    function fn:InvokeServer(...) table.insert(self.calls, {...}) return self.impl(...) end
+    return fn
+end
+
+-- Module dispatch: require() memoizes one instance per Core module so the
+-- suffix asserts against the same UIStore the bridge writes to.
+local loaders = {}
+local cache = {}
+local require = function(name)
+    assert(loaders[name] ~= nil, "unknown require: " .. tostring(name))
+    if cache[name] == nil then cache[name] = loaders[name]() end
+    return cache[name]
+end
+local core = {}
+function core:WaitForChild(name) return name end
+local rootScript = {}
+function rootScript:WaitForChild(name)
+    assert(name == "Core", name)
+    return core
+end
+local script = {Parent = rootScript}
+
+local function loadTrove()

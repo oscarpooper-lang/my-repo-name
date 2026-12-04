@@ -92,6 +92,11 @@ GameBridge.CONFIG = {
 	} :: { [string]: string },
 
 	-- Optional: automatically read Humanoid.Health / MaxHealth and leaderstats.Coins / Wins
+	-- Live InvokeServer budget: requests resolving after this many seconds still
+	-- apply their result, but RequestTimedOut fires IN ADDITION, so the UI can
+	-- escalate retroactively (double-toast) instead of resolving late/silent.
+	PurchaseTimeout = 10,
+
 	AutoBindHumanoid = true,
 	AutoBindLeaderstats = true,
 	LeaderstatsCoinsName = "Coins",
@@ -103,6 +108,21 @@ local _trove = Trove.New()
 local _remotes: { [string]: Instance } = {}
 local _actionHandlers: { [string]: (...any) -> any } = {}
 local _mockCooldowns: { [string]: number } = {}
+
+-- Bridge generation: bumped on every Ready/Destroy so stale re-discovery and
+-- timed-out request threads can never mutate the new generation's state.
+local _generation = 0
+-- Late-remote waiter tokens: one WaitForChild thread per name; a refresh that
+-- clears this table orphans older threads (they abort on wake instead of
+-- applying), so repeated manual refreshes can never stack waiters.
+local _remoteWaiters: { [string]: number } = {}
+local _waiterSeq = 0
+-- Event remotes already wired to the trove (re-sweeps skip same instances).
+local _wiredEvents: { [string]: Instance } = {}
+-- Number of live InvokeServer calls currently in flight (diagnostics).
+local _inflight = 0
+-- Idempotency-keyed ledger: latest entry per live transaction category.
+local _ledger: { [string]: any } = {}
 
 --// =========================================================================
 --// 2. DIRECT LUA API (call from your existing Parkour/Godzilla/Round scripts)
@@ -159,12 +179,221 @@ local _lastPushAt = 0
 local _queuedPatch: { [string]: any }? = nil
 local _flushScheduled = false
 
+--// ---- Transaction ledger + remote re-discovery (fix-pack step 3) ----------
+-- Idempotency-keyed ledger design (why RequestTimedOut is ADDITIVE, not
+-- exclusive): a live InvokeServer cannot be cancelled once yielded, and Roblox
+-- gives no client-side timeout for RemoteFunctions. So a "timed out" purchase
+-- may still succeed server-side seconds later; discarding its result would
+-- double-charge the user if they retry. The ledger therefore resolves every
+-- invocation in-place (Success/Failed + ElapsedMs) exactly once, and the
+-- timeout is a *UI escalation* fired alongside: no derivation, no congrats
+-- until the server confirms. ShopView renders from the ledger, not from the
+-- return value, so nothing is ever double-applied.
+local _clockNow = (os and (os :: any).clock) or tick
+
+local function takeSnapshot(): { [string]: any }
+	local snap: { [string]: any } = {}
+	for k, v in pairs(_ledger) do
+		if type(v) == "table" then
+			local copy: { [string]: any } = {}
+			for ck, cv in pairs(v) do copy[ck] = cv end
+			snap[k] = copy
+		else
+			snap[k] = v
+		end
+	end
+	return snap
+end
+
+local function discoveryRoot(): Instance
+	local rs = game:GetService("ReplicatedStorage")
+	local localPlayer: Player? = Players.LocalPlayer
+	local root: Instance = rs
+	if localPlayer then
+		local pg = localPlayer:FindFirstChildOfClass("PlayerGui")
+		if pg then root = pg end
+	end
+	return root
+end
+
+local function onStateSync(snapshot: any)
+	if type(snapshot) == "table" then
+		GameBridge.PushState(snapshot)
+	end
+end
+
+local function onRoundFeedback(eventName: any, payload: any)
+	if type(eventName) == "string" then
+		UIStore.EmitEvent(eventName, payload)
+	end
+end
+
+-- Wire StateSync/RoundFeedback exactly once per instance. Shared by the Init
+-- sweep and late arrivals, so a re-sweep can neither double-connect nor drop.
+local function wireEventRemote(name: string, inst: Instance)
+	if name ~= "StateSync" and name ~= "RoundFeedback" then return end
+	if not inst:IsA("RemoteEvent") then return end
+	if _wiredEvents[name] == inst then return end
+	_wiredEvents[name] = inst
+	if name == "StateSync" then
+		_trove:Connect((inst :: RemoteEvent).OnClientEvent, onStateSync)
+	else
+		_trove:Connect((inst :: RemoteEvent).OnClientEvent, onRoundFeedback)
+	end
+end
+
+-- Refresh a single remote slot. If `wait` is true the caller opted into
+-- yielding until the remote arrives (manual refresh); generation-guarded so a
+-- stale thread can never resurrect an old lookup into the new generation.
+-- Late arrivals wire their inbound handlers here and flip a preview-mode
+-- bridge live the moment StateSync/RoundFeedback shows up (unless
+-- ForcePreview pins preview on).
+local function refreshRemote(name: string, gen: number, wait: boolean): Instance?
+	if gen ~= _generation then return nil end
+	local want = GameBridge.CONFIG.Remotes[name]
+	if want == nil then
+		_remotes[name] = nil
+		return nil
+	end
+	local root = discoveryRoot()
+	local found: Instance? = root:FindFirstChild(want :: string, true)
+	if found == nil and wait then
+		found = root:WaitForChild(want :: string, 60)
+	end
+	if gen ~= _generation then return nil end
+	_remotes[name] = found
+	if found ~= nil then
+		wireEventRemote(name, found)
+		if (name == "StateSync" or name == "RoundFeedback")
+			and (found :: Instance):IsA("RemoteEvent")
+			and not GameBridge.CONFIG.ForcePreview
+		then
+			GameBridge.IsPreview = false
+		end
+	end
+	return found
+end
+
+-- One 60 s WaitForChild waiter per missing slot, guarded by token: any
+-- refresh in between invalidates the token, so the thread aborts on wake.
+local function spawnWaiter(name: string, gen: number)
+	if _remoteWaiters[name] ~= nil then return end
+	_waiterSeq += 1
+	local token = _waiterSeq
+	_remoteWaiters[name] = token
+	task.spawn(function()
+		refreshRemote(name, gen, true)
+		if gen ~= _generation then return end
+		if _remoteWaiters[name] ~= token then return end
+		_remoteWaiters[name] = nil
+	end)
+end
+
+-- Re-run discovery. `name` narrows to one slot (default: all). With
+-- `wait=true` missing slots get a 60 s WaitForChild waiter instead of a bare
+-- sweep. Never throws; wait=false never yields, so a heartbeat caller can run
+-- it on disconnect frames without hitching. Clearing the waiter table first
+-- orphans older waiters (token mismatch on wake) instead of stacking them.
+function GameBridge.RefreshRemotes(name: string?, wait: boolean?)
+	local gen = _generation
+	table.clear(_remoteWaiters)
+	if name ~= nil then
+		if wait then
+			spawnWaiter(name, gen)
+		else
+			refreshRemote(name, gen, false)
+		end
+		return
+	end
+	if wait then
+		for slotName, _ in pairs(GameBridge.CONFIG.Remotes) do
+			if gen ~= _generation then return end
+			if _remotes[slotName] == nil then
+				spawnWaiter(slotName, gen)
+			end
+		end
+		return
+	end
+	for slotName, _ in pairs(GameBridge.CONFIG.Remotes) do
+		if gen ~= _generation then return end
+		refreshRemote(slotName, gen, false)
+	end
+end
+
+-- Tracked live invocation. Calls `invoker` (the pcall'd InvokeServer) on a
+-- fresh thread and returns immediately. Emits RequestLive(kind, payload)
+-- BEFORE the first yield so the purchase/equip/claim UI can flip to pending
+-- state synchronously; resolves exactly one of RequestResolved / (Request
+-- timed out live, then RequestResolved late) so views keyed on the category
+-- idempotency key can never double-apply. All yields honor the generation
+-- captured at call time; a Destroy/Ready re-init simply orphans threads of
+-- the previous generation (they update only the dead ledger table).
+local function invokeTracked(kind: string, invoker: () -> (boolean, any), payload: { [string]: any })
+	_inflight += 1
+	local gen = _generation
+	local entry: { [string]: any } = {
+		Key = kind, Status = "PENDING", Payload = payload,
+		StartedAt = _clockNow(), ElapsedMs = 0,
+		Success = false, Message = "Working...",
+	}
+	_ledger[kind] = entry
+	UIStore.Patch({ PendingRequests = takeSnapshot() })
+	UIStore.EmitEvent("RequestLive", { Key = kind, Payload = payload })
+	task.spawn(function()
+		local ok, res = invoker()
+		if gen ~= _generation then return end
+		local elapsedMs = math.floor((_clockNow() - (entry.StartedAt :: number)) * 1000 + 0.5)
+		if type(res) == "table" then
+			entry.Success = res.Success == true
+			entry.Message = res.Message or (if entry.Success then "Done." else "Request failed.")
+		else
+			entry.Success = false
+			entry.Message = "Service unavailable."
+		end
+		-- Mark resolved BEFORE the timeout thread's next heartbeat check can
+		-- run: both this assignment and the check below run on the same thread
+		-- (this one), so the handoff is atomic by construction.
+		entry.Status = "RESOLVED"
+		entry.ElapsedMs = elapsedMs
+		_inflight -= 1
+		-- The entry mutated in place above; only re-mirror when no newer
+		-- same-key invocation superseded it meanwhile (double-click race).
+		if _ledger[kind] == entry then
+			UIStore.Patch({ PendingRequests = takeSnapshot() })
+		end
+		UIStore.EmitEvent("RequestResolved", { Key = kind, Success = entry.Success, Message = entry.Message, ElapsedMs = elapsedMs, Payload = payload })
+	end)
+	task.delay(GameBridge.CONFIG.PurchaseTimeout, function()
+		if gen ~= _generation then return end
+		local current = _ledger[kind]
+		if current ~= entry or current.Status ~= "PENDING" then return end
+		current.ElapsedMs = math.floor((_clockNow() - (current.StartedAt :: number)) * 1000 + 0.5)
+		UIStore.Patch({ PendingRequests = takeSnapshot() })
+		UIStore.EmitEvent("RequestTimedOut", { Key = kind, ElapsedMs = current.ElapsedMs, Payload = payload })
+	end)
+end
+
+-- Diagnostics snapshot for the preview toolbar / smokes: NOT the store copy.
+function GameBridge.GetStatus(): { [string]: any }
+	local remotes: { [string]: boolean } = {}
+	for name, want in pairs(GameBridge.CONFIG.Remotes) do
+		remotes[name] = _remotes[name] ~= nil and want ~= nil
+	end
+	return {
+		IsPreview = GameBridge.IsPreview,
+		Inflight = _inflight,
+		Generation = _generation,
+		Remotes = remotes,
+		Pending = takeSnapshot(),
+	}
+end
+
 local function validateAndNormalize(patch: { [string]: any }): { [string]: any }
 	local normalized: { [string]: any } = {}
 	for k, v in pairs(patch) do
 		local mapped = GameBridge.CONFIG.SnapshotFieldMap[k] or k
 		local expected = SNAPSHOT_SCHEMA[mapped]
-		if expected == nil or type(v) == expected then
+		if expected ~= nil and type(v) == expected then
 			if type(v) == "number" and v ~= v then
 				continue
 			end
@@ -240,17 +469,6 @@ end
 --// =========================================================================
 --// 3. INTERNAL DISCOVERY & AUTO-BINDING
 --// =========================================================================
-local function findRemote(name: string?): Instance?
-	if not name or name == "" then
-		return nil
-	end
-	local found = ReplicatedStorage:FindFirstChild(name, true)
-	if found and (found:IsA("RemoteEvent") or found:IsA("RemoteFunction")) then
-		return found
-	end
-	return nil
-end
-
 local function bindHumanoid(player: Player)
 	local function onChar(char: Model)
 		local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
@@ -325,10 +543,20 @@ local function populatePreviewData()
 end
 
 function GameBridge.Init()
-	for logicalName, remoteName in pairs(GameBridge.CONFIG.Remotes) do
-		local found = findRemote(remoteName)
-		if found then
-			_remotes[logicalName] = found
+	-- New generation orphans every stale waiter/request thread still alive.
+	_generation += 1
+	local gen = _generation
+	_inflight = 0
+	table.clear(_ledger)
+	table.clear(_remoteWaiters)
+	-- Initial synchronous sweep (never yields); then one 60 s waiter per
+	-- missing slot so remotes created after the UI still come live.
+	for logicalName, _ in pairs(GameBridge.CONFIG.Remotes) do
+		refreshRemote(logicalName, gen, false)
+	end
+	for logicalName, _ in pairs(GameBridge.CONFIG.Remotes) do
+		if _remotes[logicalName] == nil then
+			spawnWaiter(logicalName, gen)
 		end
 	end
 
@@ -352,24 +580,12 @@ function GameBridge.Init()
 		end
 	end
 
-	local hasLiveRemote = (_remotes.StateSync ~= nil) or (_remotes.RoundFeedback ~= nil)
+	local ss, rf = _remotes.StateSync, _remotes.RoundFeedback
+	local hasLiveRemote = (ss ~= nil and ss:IsA("RemoteEvent")) or (rf ~= nil and rf:IsA("RemoteEvent"))
 	GameBridge.IsPreview = GameBridge.CONFIG.ForcePreview or (not hasLiveRemote and not hasLiveAttr)
 
-	if _remotes.StateSync and _remotes.StateSync:IsA("RemoteEvent") then
-		_trove:Connect((_remotes.StateSync :: RemoteEvent).OnClientEvent, function(snapshot: any)
-			if type(snapshot) == "table" then
-				GameBridge.PushState(snapshot)
-			end
-		end)
-	end
-
-	if _remotes.RoundFeedback and _remotes.RoundFeedback:IsA("RemoteEvent") then
-		_trove:Connect((_remotes.RoundFeedback :: RemoteEvent).OnClientEvent, function(eventName: any, payload: any)
-			if type(eventName) == "string" then
-				UIStore.EmitEvent(eventName, payload)
-			end
-		end)
-	end
+	-- StateSync/RoundFeedback inbound wiring happens inside refreshRemote,
+	-- so both the Init sweep and late arrivals share one path.
 
 	if player then
 		if GameBridge.CONFIG.AutoBindHumanoid then
@@ -385,6 +601,8 @@ function GameBridge.Init()
 		-- Lightweight preview ticker (countdown + ability cooldowns)
 		local accum = 0
 		_trove:Connect(RunService.Heartbeat, function(dt: number)
+			-- A late remote can flip the bridge live; stop simulating then.
+			if not GameBridge.IsPreview then return end
 			accum += dt
 			if accum >= 0.25 then
 				local step = accum
@@ -517,10 +735,11 @@ function GameBridge.RequestPurchase(itemId: string): { Success: boolean, Message
 	if not GameBridge.IsPreview then
 		local rem = _remotes.PurchaseItem
 		if rem and rem:IsA("RemoteFunction") then
-			local ok, res = pcall(function() return (rem :: RemoteFunction):InvokeServer(itemId) end)
-			if ok and type(res) == "table" then
-				return emitIfSuccess("PurchaseMade", { ItemId = itemId }, res)
-			end
+			local fn = rem :: RemoteFunction
+			invokeTracked("PURCHASE/" .. itemId, function()
+				return pcall(function() return fn:InvokeServer(itemId) end)
+			end, { ItemId = itemId })
+			return { Success = false, Message = "Purchase pending..." }
 		end
 		return { Success = false, Message = "Shop service unavailable." }
 	end
@@ -551,10 +770,11 @@ function GameBridge.RequestEquip(itemId: string, category: string): { Success: b
 	if not GameBridge.IsPreview then
 		local rem = _remotes.EquipItem
 		if rem and rem:IsA("RemoteFunction") then
-			local ok, res = pcall(function() return (rem :: RemoteFunction):InvokeServer(itemId, category) end)
-			if ok and type(res) == "table" then
-				return emitIfSuccess("ItemEquipped", { ItemId = itemId, Category = category }, res)
-			end
+			local fn = rem :: RemoteFunction
+			invokeTracked("EQUIP/" .. category .. "/" .. itemId, function()
+				return pcall(function() return fn:InvokeServer(itemId, category) end)
+			end, { ItemId = itemId, Category = category })
+			return { Success = false, Message = "Equip pending..." }
 		end
 		return { Success = false, Message = "Equip service unavailable." }
 	end
@@ -576,10 +796,11 @@ function GameBridge.RequestClaimQuest(questId: string): { Success: boolean, Mess
 	if not GameBridge.IsPreview then
 		local rem = _remotes.ClaimQuest
 		if rem and rem:IsA("RemoteFunction") then
-			local ok, res = pcall(function() return (rem :: RemoteFunction):InvokeServer(questId) end)
-			if ok and type(res) == "table" then
-				return emitIfSuccess("QuestClaimed", { QuestId = questId }, res)
-			end
+			local fn = rem :: RemoteFunction
+			invokeTracked("CLAIM/" .. questId, function()
+				return pcall(function() return fn:InvokeServer(questId) end)
+			end, { QuestId = questId })
+			return { Success = false, Message = "Claim pending..." }
 		end
 		return { Success = false, Message = "Quest service unavailable." }
 	end
@@ -672,9 +893,15 @@ function GameBridge.MockFireBeam()
 end
 
 function GameBridge.Destroy()
+	-- Bump first: in-flight waiter/request threads self-abort on wake.
+	_generation += 1
 	_trove:Destroy()
 	table.clear(_remotes)
 	table.clear(_actionHandlers)
+	table.clear(_wiredEvents)
+	table.clear(_ledger)
+	table.clear(_remoteWaiters)
+	_inflight = 0
 end
 
 return GameBridge

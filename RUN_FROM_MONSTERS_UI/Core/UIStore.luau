@@ -135,6 +135,12 @@ local _state: { [string]: any } = {
 	LockerItems = {},
 	Quests = {},
 	Leaderboard = {},
+	-- Live transaction ledger mirror (GameBridge.invokeTracked), keyed by
+	-- idempotency key: "PURCHASE/<id>", "EQUIP/<cat>/<id>", "CLAIM/<id>".
+	-- Entries carry Status ("PENDING"/"RESOLVED"), Success, Message,
+	-- ElapsedMs, StartedAt and the request Payload. Preview-mode calls
+	-- resolve synchronously and never touch this key.
+	PendingRequests = {},
 	Settings = {
 		MasterVolume = 0.8,
 		SFXVolume = 0.9,

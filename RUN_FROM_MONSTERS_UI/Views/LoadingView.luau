@@ -4,7 +4,7 @@
 	High-impact entry door:
 	  - Real ContentProvider:PreloadAsync progress bar & asset counter
 	  - Rotating survival & Kaiju combat tips (3.5s cycle)
-	  - Spring-snapped dual-blade shutter reveal straight into LobbyView
+	  - Spring-snapped dual-blade shutter reveal straight into the lobby
 ]]
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -36,7 +36,7 @@ function LoadingView.New(playerGui: Instance)
 	gui.Enabled = false
 	trove:Add(gui)
 
-	-- Dual-blade shutter doors for spring-snapped reveal into LobbyView
+	-- Dual-blade shutter doors for spring-snapped reveal into the lobby
 	local topDoor = UIKit.New("Frame", {
 		Name = "TopShutterDoor",
 		Size = UDim2.fromScale(1, 0.5),

@@ -4,15 +4,19 @@ local store = require(folder_Core:WaitForChild("UIStore"))
 local feel = require(folder_Core:WaitForChild("GameFeel"))
 local inputCtl = require(folder_Controllers:WaitForChild("InputController"))
 
--- 1. Legacy Mesh3D icons still assemble from multiple parts.
-local forge = require(root:WaitForChild("Mesh3DForge"))
-for _, name in ipairs({"Gear", "Coin", "Crown", "Runner", "Monster", "Lightning", "Skull", "Cart", "Claw", "Tail", "Beam", "Pose", "Player", "Trophy", "Heart", "Shield", "Star", "Lock", "Check", "Cross", "Arrow", "Eye", "Fist", "Bolt", "Gem", "Kaiju", "Trail", "Emote"}) do
-    local icon = forge.MakeIcon(name)
-    local partCount = 0
-    for _, child in ipairs(icon.Model:GetChildren()) do if child:IsA("BasePart") then partCount += 1 end end
-    assert(partCount > 1, name .. " must be assembled from multiple parts")
-    icon:Destroy()
+-- 1. IconRegistry builds every registered icon; unknown names degrade to placeholders.
+local icons = require(folder_Core:WaitForChild("IconRegistry"))
+local iconCount = 0
+for name, _ in pairs(icons.Icons) do
+    iconCount += 1
+    local badge = icons.Create(name, UDim2.fromOffset(42, 42))
+    assert(badge and badge:IsA("Frame"), name .. " did not build")
+    badge:Destroy()
 end
+assert(iconCount > 40, "icon registry too small: " .. tostring(iconCount))
+local missing = icons.Create("NoSuchIcon", UDim2.fromOffset(42, 42))
+assert(missing, "unknown icon did not degrade gracefully")
+missing:Destroy()
 
 -- 2. Bootstrap constructed every current-stack GUI and selected preview mode.
 assert(bridge.IsPreview, "expected preview with no live remotes or attributes")
@@ -198,4 +202,4 @@ for _, guiName in ipairs({"RFM_SharedHUD", "RFM_TopbarHUD", "RFM_Modals", "RFM_R
 end
 assert(services.RunService.Heartbeat:Count() == 0, "heartbeat connection leaked on teardown")
 assert(services.RunService.RenderStepped:Count() == 0, "render connection leaked on teardown")
-print("PASS: multi-part icons, bootstrap construction, mock quest/purchase/equip/cooldown/beam flows, dock navigation, horror-chrome tabs/strip/modal chrome, settings toggles, coin toast, killfeed, feel-director reactions, key remapping, phase wiring, requeue countdown and clean teardown in a minimal stand-in")
+print("PASS: icon registry, bootstrap construction, mock quest/purchase/equip/cooldown/beam flows, dock navigation, horror-chrome tabs/strip/modal chrome, settings toggles, coin toast, killfeed, feel-director reactions, key remapping, phase wiring, requeue countdown and clean teardown in a minimal stand-in")

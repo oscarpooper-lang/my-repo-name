@@ -1,36 +1,184 @@
 end
-local network = loadNetwork()
-network.Init()
-assert(network.IsPreview == true, "partial remotes should still select preview")
-assert(network.Get("CurrencyBalance") == 1250)
-local notices = 0
-local subscription = network.OnChanged("CurrencyBalance", function() notices += 1 end)
-network.MockCollectCoin(10)
-assert(network.Get("RunnerCoins") == 1 and network.Get("CurrencyBalance") == 1260)
-assert(notices == 1)
-subscription:Disconnect()
-network.MockCollectCoin(10)
-assert(notices == 1, "listener not disconnected")
-network.RequestPunch(0.5, true)
-network.RequestAbility("TAIL")
-assert(sent == 0, "preview sent a real remote")
-assert(not network.Get("MonsterAbilities").TAIL.Ready)
-local before = network.Get("CurrencyBalance")
-local ok = network.RequestQuestClaim("preview_collect")
-assert(ok and network.Get("CurrencyBalance") == before + 150)
-local duplicate = network.RequestQuestClaim("preview_collect")
-assert(not duplicate and network.Get("CurrencyBalance") == before + 150, "duplicate quest claim")
-local purchase = network.RequestPurchase("test", 20)
-assert(purchase and network.Get("CurrencyBalance") == before + 130)
-local fail = network.RequestPurchase("test", 999999)
-assert(not fail, "insufficient balance should fail")
-network.MockSetPhase("ACTIVE", 10)
-clockSignal:tick(0.1)
-clockSignal:tick(0.1)
-clockSignal:tick(0.1)
-assert(math.abs(network.Get("RoundTimeRemaining") - 9.7) < 0.001)
-network.Destroy()
-local old = network.Get("RoundTimeRemaining")
-clockSignal:tick(1)
-assert(network.Get("RoundTimeRemaining") == old)
-print("PASS: network preview isolation, notifications, quest claim, purchase, cooldown gate, countdown and teardown")
+loaders.Trove = loadTrove
+loaders.UIStore = loadStore
+local bridge = loadBridge()
+local store = require("UIStore")
+
+-- Phase A: pure preview -------------------------------------------------------
+bridge.Init()
+flushSpawn()
+assert(bridge.IsPreview == true, "empty services should select preview")
+local status = bridge.GetStatus()
+assert(status.Inflight == 0 and status.Generation == 1, "bad initial status")
+for name, _ in pairs(bridge.CONFIG.Remotes) do
+    assert(status.Remotes[name] == false, "phantom remote: " .. name)
+end
+
+-- snapshot field map
+bridge.PushState({phase = "ACTIVE", destruction = 22.5, coins = 7}, true)
+assert(store.Get("RoundPhase") == "ACTIVE")
+assert(store.Get("CityDestruction") == 22.5)
+assert(store.Get("RunnerCoins") == 7)
+-- strict whitelist: unknown keys, mistyped values and NaN are dropped
+bridge.PushState({BogusKey = 1, RoundTimeRemaining = "x", CityDestruction = 0/0}, true)
+assert(store.Get("BogusKey") == nil, "unknown key leaked")
+assert(store.Get("RoundTimeRemaining") == 30, "mistyped value leaked")
+assert(store.Get("CityDestruction") == 22.5, "NaN leaked")
+
+-- preview purchase / equip / claim stay synchronous
+local bought = bridge.RequestPurchase("dodge_phantom")
+assert(bought.Success and bought.Message == "Purchased (Preview)!")
+assert(store.Get("CurrencyBalance") == 850)
+assert(#store.Get("LockerItems") == 3)
+assert(bridge.RequestPurchase("mecha_kaiju").Message == "Not enough coins.")
+assert(bridge.RequestPurchase("godzilla_classic").Message == "Already owned.")
+assert(bridge.RequestPurchase("nope").Message == "Item not found.")
+local made = {}
+store.OnEvent("PurchaseMade", function(p) table.insert(made, p) end)
+bridge.RequestPurchase("punch_shock")
+flushSpawn()
+assert(#made == 1 and made[1].ItemId == "punch_shock" and made[1].Price == 800)
+assert(store.Get("CurrencyBalance") == 50)
+local eq = bridge.RequestEquip("emote_roar", "EMOTES")
+assert(eq.Success and eq.Message == "Equipped (Preview).")
+local emoteState = nil
+for _, it in ipairs(store.Get("LockerItems")) do
+    if it.Id == "emote_roar" then emoteState = it.Equipped end
+end
+assert(emoteState == true)
+local cl = bridge.RequestClaimQuest("q_survive")
+assert(cl.Success and store.Get("CurrencyBalance") == 550)
+assert(bridge.RequestClaimQuest("q_survive").Message == "Already claimed.")
+assert(bridge.RequestClaimQuest("q_coins").Message == "Quest not complete.")
+assert(bridge.RequestClaimQuest("nope").Message == "Quest not found.")
+-- preview action simulation
+bridge.RequestPunch(0.7, false)
+assert(store.Get("PunchState") == "HEAVY" and store.Get("PunchCharge") == 0.7)
+bridge.RequestPunch(0, true)
+assert(store.Get("PunchState") == "IDLE" and store.Get("PunchCharge") == 0)
+bridge.RequestRunnerAction("DASH")
+assert(store.Get("MovementState") == "DODGE")
+flushDelay()
+assert(store.Get("MovementState") == "SPRINT" and store.Get("MovementSpeed") == 28)
+
+-- preview ticker + mock helpers + attribute reactivity
+bridge.PushState({RoundTimeRemaining = 10}, true)
+heartbeat:Fire(0.3)
+assert(math.abs(store.Get("RoundTimeRemaining") - 9.7) < 1e-6)
+heartbeat:Fire(0.1)
+assert(math.abs(store.Get("RoundTimeRemaining") - 9.7) < 1e-6, "ticker fired early")
+heartbeat:Fire(0.2)
+assert(math.abs(store.Get("RoundTimeRemaining") - 9.4) < 1e-6)
+bridge.MockCollectCoin()
+assert(store.Get("RunnerCoins") == 8 and store.Get("CurrencyBalance") == 575)
+storage:SetAttribute("AliveRunnerCount", 3)
+storage:GetAttributeChangedSignal("AliveRunnerCount"):Fire()
+assert(store.Get("AliveRunnerCount") == 3)
+-- action-handler override short-circuits the remote path
+bridge.SetActionHandler("Purchase", function(id) return {Success = true, Message = "hooked:" .. id} end)
+assert(bridge.RequestPurchase("x").Message == "hooked:x")
+bridge.SetActionHandler("Purchase", nil)
+
+-- Phase B: late remotes flip the bridge live ----------------------------------
+remotes.StateSync = makeRemoteEvent("StateSync")
+remotes.RoundFeedback = makeRemoteEvent("RoundFeedback")
+remotes.PurchaseItem = makeRemoteFunction("PurchaseItem", function(_id) return {Success = true, Message = "Bought live!"} end)
+remotes.EquipItem = makeRemoteFunction("EquipItem", function(_id, _cat) return {Success = true, Message = "Equipped live!"} end)
+remotes.ClaimQuest = makeRemoteFunction("ClaimQuest", function(_id) return {Success = false, Message = "Server says no."} end)
+bridge.RefreshRemotes(nil, true)
+flushSpawn()
+assert(bridge.IsPreview == false, "late remotes did not flip live")
+status = bridge.GetStatus()
+assert(status.Remotes.StateSync and status.Remotes.PurchaseItem and status.Remotes.EquipItem and status.Remotes.ClaimQuest)
+assert(status.Remotes.PunchRemote == false)
+-- inbound snapshot + feedback wiring
+remotes.StateSync.OnClientEvent:Fire({RoundPhase = "COMBAT", coins = 9})
+flushDelay()
+flushSpawn()
+assert(store.Get("RoundPhase") == "COMBAT" and store.Get("RunnerCoins") == 9)
+local feeds = {}
+store.OnEvent("KillFeed", function(p) table.insert(feeds, p) end)
+remotes.RoundFeedback.OnClientEvent:Fire("KillFeed", {Victim = "Tower"})
+flushSpawn()
+assert(#feeds == 1 and feeds[1].Victim == "Tower")
+
+-- tracked live purchase: pending first, exactly-once resolution
+local events = {}
+store.OnEvent("RequestLive", function(p) table.insert(events, "LIVE:" .. p.Key) end)
+store.OnEvent("RequestResolved", function(p) table.insert(events, "RESOLVED:" .. p.Key .. ":" .. tostring(p.Message)) end)
+store.OnEvent("RequestTimedOut", function(p) table.insert(events, "TIMEDOUT:" .. p.Key) end)
+local res = bridge.RequestPurchase("mecha_kaiju")
+assert(res.Success == false and res.Message == "Purchase pending...")
+local entry = store.Get("PendingRequests")["PURCHASE/mecha_kaiju"]
+assert(entry ~= nil and entry.Status == "PENDING" and entry.Payload.ItemId == "mecha_kaiju")
+flushSpawn()
+assert(#events == 2, "expected live+resolved, got " .. #events)
+assert(events[1] == "LIVE:PURCHASE/mecha_kaiju")
+assert(events[2] == "RESOLVED:PURCHASE/mecha_kaiju:Bought live!")
+entry = store.Get("PendingRequests")["PURCHASE/mecha_kaiju"]
+assert(entry.Status == "RESOLVED" and entry.Success == true and type(entry.ElapsedMs) == "number")
+assert(remotes.PurchaseItem.calls[1][1] == "mecha_kaiju")
+assert(bridge.GetStatus().Inflight == 0)
+
+-- timeout is additive: late resolution still lands exactly once
+events = {}
+res = bridge.RequestEquip("helmet_x", "GEAR")
+assert(res.Message == "Equip pending...")
+flushDelay() -- timeout thread wins the race
+flushSpawn() -- timeout listener, then the late invoker thread
+assert(#events == 3, "expected live+timedout+resolved, got " .. #events)
+assert(events[1] == "LIVE:EQUIP/GEAR/helmet_x")
+assert(events[2] == "TIMEDOUT:EQUIP/GEAR/helmet_x")
+assert(events[3] == "RESOLVED:EQUIP/GEAR/helmet_x:Equipped live!")
+entry = store.Get("PendingRequests")["EQUIP/GEAR/helmet_x"]
+assert(entry.Status == "RESOLVED" and entry.Success == true)
+
+-- failed live results resolve (not throw) with the server message
+events = {}
+res = bridge.RequestClaimQuest("q_coins")
+flushSpawn()
+assert(events[2] == "RESOLVED:CLAIM/q_coins:Server says no.")
+entry = store.Get("PendingRequests")["CLAIM/q_coins"]
+assert(entry.Status == "RESOLVED" and entry.Success == false)
+
+-- missing remote: sync unavailable, no ledger write, no events
+remotes.EquipItem = nil
+bridge.RefreshRemotes()
+assert(bridge.GetStatus().Remotes.EquipItem == false)
+events = {}
+res = bridge.RequestEquip("helmet_x", "GEAR")
+assert(res.Message == "Equip service unavailable.")
+assert(#events == 0)
+assert(store.Get("PendingRequests")["EQUIP/GEAR/helmet_x"].Status == "RESOLVED", "stale entry clobbered")
+-- single-slot refresh heals it
+remotes.EquipItem = makeRemoteFunction("EquipItem", function(_id, _cat) return {Success = true, Message = "Equipped live!"} end)
+bridge.RefreshRemotes("EquipItem")
+assert(bridge.GetStatus().Remotes.EquipItem == true)
+
+-- outbound RemoteEvents + PlayerGui-rooted discovery
+remotes.PunchRemote = makeRemoteEvent("PunchRemote")
+remotes.GodzillaCommandEvent = makeRemoteEvent("GodzillaCommandEvent")
+remotes.RunnerAction = makeRemoteEvent("RunnerAction")
+bridge.RefreshRemotes()
+bridge.RequestAbility("TAIL")
+assert(remotes.GodzillaCommandEvent.fired[1][1] == "TAIL")
+bridge.RequestRunnerAction("DASH")
+assert(remotes.RunnerAction.fired[1][1] == "DASH")
+bridge.RequestPunch(0.9, true)
+assert(remotes.PunchRemote.fired[1][1] == 0.9 and remotes.PunchRemote.fired[1][2] == true)
+playerGuiArmed = true
+playerGuiDict.ReturnToLobby = makeRemoteEvent("ReturnToLobby")
+bridge.RefreshRemotes("ReturnToLobby")
+bridge.RequestReturnToLobby()
+assert(playerGuiDict.ReturnToLobby.fired[1] ~= nil)
+
+-- Phase C: teardown ------------------------------------------------------------
+local genBefore = bridge.GetStatus().Generation
+local frozenAt = store.Get("RoundTimeRemaining")
+bridge.Destroy()
+heartbeat:Fire(1)
+assert(store.Get("RoundTimeRemaining") == frozenAt, "ticker survived destroy")
+status = bridge.GetStatus()
+assert(status.Generation == genBefore + 1 and status.Inflight == 0)
+assert(status.Remotes.StateSync == false)
+print("PASS: bridge preview/live discovery, tracked requests, timeout escalation, whitelist and teardown")
