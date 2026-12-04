@@ -304,11 +304,23 @@ function UI.Meter(size: UDim2, color: Color3, parent: Instance?): MeterHandle
 		Parent = root,
 	}, { UI.Corner(5) })
 
+	-- Idempotency cache: ticking callers (spectator telemetry, HUD meters) must
+	-- not churn a fresh TweenService tween for an unchanged value.
+	local lastVal = 0
+	local lastColor = color
+
 	return {
 		Root = root,
 		Fill = fill,
 		SetValue = function(_self, fraction: number, instant: boolean?)
+			if not fill.Parent then
+				return
+			end
 			local f = math.clamp(fraction, 0, 1)
+			if math.abs(f - lastVal) < 0.0015 then
+				return
+			end
+			lastVal = f
 			local target = UDim2.fromScale(f, 1)
 			if instant then
 				fill.Size = target
@@ -317,6 +329,10 @@ function UI.Meter(size: UDim2, color: Color3, parent: Instance?): MeterHandle
 			end
 		end,
 		SetColor = function(_self, c: Color3)
+			if c == lastColor or not fill.Parent then
+				return
+			end
+			lastColor = c
 			fill.BackgroundColor3 = c
 		end,
 		Destroy = function(_self)

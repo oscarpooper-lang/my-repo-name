@@ -488,10 +488,18 @@ function UIKit.TrailingMeter(size: UDim2, color: Color3, parent: Instance?): Met
 	})
 
 	local lastVal = 1
+	local lastColor: Color3? = nil
 	return {
 		Root = root,
 		SetValue = function(_self, fraction: number, instant: boolean?)
+			if not fill.Parent or not trail.Parent then
+				return
+			end
 			local f = math.clamp(fraction, 0, 1)
+			-- Skip unchanged values: no tween churn from ticking callers.
+			if math.abs(f - lastVal) < 0.0015 then
+				return
+			end
 			local target = UDim2.fromScale(f, 1)
 			if instant then
 				fill.Size = target; trail.Size = target
@@ -506,7 +514,13 @@ function UIKit.TrailingMeter(size: UDim2, color: Color3, parent: Instance?): Met
 			end
 			lastVal = f
 		end,
-		SetColor = function(_self, c: Color3) fill.BackgroundColor3 = c end,
+		SetColor = function(_self, c: Color3)
+			if c == lastColor or not fill.Parent then
+				return
+			end
+			lastColor = c
+			fill.BackgroundColor3 = c
+		end,
 		Destroy = function() root:Destroy() end,
 	}
 end

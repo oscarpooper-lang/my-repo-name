@@ -119,17 +119,21 @@ function ResultsView.New(playerGui: Instance)
 	local function startRequeueCountdown()
 		requeueSerial += 1
 		local mine = requeueSerial
-		task.spawn(function()
-			for sec = 8, 1, -1 do
-				if requeueSerial ~= mine or not gui.Enabled or not gui.Parent then return end
-				requeueBtn:SetText(string.format("INSTANT REQUEUE (%ds)", sec))
-				task.wait(1)
+		local function tick(sec: number)
+			if requeueSerial ~= mine or not gui.Enabled or not gui.Parent then
+				return
 			end
-			if requeueSerial == mine and gui.Enabled and gui.Parent then
+			if sec <= 0 then
 				requeueBtn:SetText("REQUEUEING…")
 				GameBridge.RequestInstantRequeue()
+				return
 			end
-		end)
+			requeueBtn:SetText(string.format("INSTANT REQUEUE (%ds)", sec))
+			task.delay(1, function()
+				tick(sec - 1)
+			end)
+		end
+		tick(8)
 	end
 
 	local function refresh(animate: boolean)

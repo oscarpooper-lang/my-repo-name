@@ -35,7 +35,6 @@ function LobbyDataView.New(modalParent: Instance, kind: "QUESTS" | "LEADERBOARD"
 	local rowTrove = Trove.New()
 	local function rebuild()
 		rowTrove:Clean()
-		rowTrove = Trove.New()
 		for _, c in ipairs(list:GetChildren()) do
 			if c:IsA("GuiObject") then c:Destroy() end
 		end

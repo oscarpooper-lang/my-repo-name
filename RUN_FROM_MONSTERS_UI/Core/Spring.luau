@@ -27,11 +27,11 @@ Spring.Presets = {
 }
 
 local _active: { [Instance]: { [string]: SpringEntry } } = {}
+local _missed: { [Instance]: number } = setmetatable({}, { __mode = "k" }) :: any
 local _conn: RBXScriptConnection? = nil
 
 local function stepScalar(p: number, v: number, t: number, d: number, f: number, dt: number): (number, number, boolean)
 	local w = f * 2 * math.pi
-	local disp = p - t
 	-- Semi-implicit Euler with sub-stepping for high-frequency stability (freq >= 14)
 	local steps = if f >= 14 then 2 else 1
 	local h = dt / steps
@@ -45,19 +45,22 @@ local function stepScalar(p: number, v: number, t: number, d: number, f: number,
 	return if settled then t else cp, if settled then 0 else cv, settled
 end
 
-local function stepUDim2(p: UDim2, v: { number }, t: UDim2, d: number, f: number, dt: number): (UDim2, { number }, boolean)
-	local xs, vx1, s1 = stepScalar(p.X.Scale, v[1], t.X.Scale, d, f, dt)
-	local xo, vx2, s2 = stepScalar(p.X.Offset, v[2], t.X.Offset, d, f, dt)
-	local ys, vy1, s3 = stepScalar(p.Y.Scale, v[3], t.Y.Scale, d, f, dt)
-	local yo, vy2, s4 = stepScalar(p.Y.Offset, v[4], t.Y.Offset, d, f, dt)
-	return UDim2.new(xs, xo, ys, yo), { vx1, vx2, vy1, vy2 }, (s1 and s2 and s3 and s4)
+-- Velocity tables are updated in place: zero per-frame table allocations.
+local function stepUDim2(p: UDim2, v: { number }, t: UDim2, d: number, f: number, dt: number): (UDim2, boolean)
+	local xs, nvx1, s1 = stepScalar(p.X.Scale, v[1], t.X.Scale, d, f, dt)
+	local xo, nvx2, s2 = stepScalar(p.X.Offset, v[2], t.X.Offset, d, f, dt)
+	local ys, nvy1, s3 = stepScalar(p.Y.Scale, v[3], t.Y.Scale, d, f, dt)
+	local yo, nvy2, s4 = stepScalar(p.Y.Offset, v[4], t.Y.Offset, d, f, dt)
+	v[1], v[2], v[3], v[4] = nvx1, nvx2, nvy1, nvy2
+	return UDim2.new(xs, xo, ys, yo), (s1 and s2 and s3 and s4)
 end
 
-local function stepColor3(p: Color3, v: { number }, t: Color3, d: number, f: number, dt: number): (Color3, { number }, boolean)
-	local r, vr, s1 = stepScalar(p.R, v[1], t.R, d, f, dt)
-	local g, vg, s2 = stepScalar(p.G, v[2], t.G, d, f, dt)
-	local b, vb, s3 = stepScalar(p.B, v[3], t.B, d, f, dt)
-	return Color3.new(math.clamp(r, 0, 1), math.clamp(g, 0, 1), math.clamp(b, 0, 1)), { vr, vg, vb }, (s1 and s2 and s3)
+local function stepColor3(p: Color3, v: { number }, t: Color3, d: number, f: number, dt: number): (Color3, boolean)
+	local r, nvr, s1 = stepScalar(p.R, v[1], t.R, d, f, dt)
+	local g, nvg, s2 = stepScalar(p.G, v[2], t.G, d, f, dt)
+	local b, nvb, s3 = stepScalar(p.B, v[3], t.B, d, f, dt)
+	v[1], v[2], v[3] = nvr, nvg, nvb
+	return Color3.new(math.clamp(r, 0, 1), math.clamp(g, 0, 1), math.clamp(b, 0, 1)), (s1 and s2 and s3)
 end
 
 local function ensureLoop()
@@ -67,24 +70,38 @@ local function ensureLoop()
 		local anyLeft = false
 		for inst, props in pairs(_active) do
 			if not inst.Parent then
-				_active[inst] = nil
+				-- Grace window: PerspectiveRig 2D/3D mount swaps briefly leave
+				-- content parentless. Only drop after 3 consecutive parentless
+				-- frames so in-flight springs survive the move.
+				local miss = (_missed[inst] or 0) + 1
+				if miss > 3 then
+					_active[inst] = nil
+					_missed[inst] = nil
+				else
+					_missed[inst] = miss
+					anyLeft = true
+				end
 				continue
 			end
+			_missed[inst] = nil
+			-- Single hoisted untyped alias: avoids statement-leading `(inst :: any)`
+			-- (ambiguous-syntax parse error) and one cast per property write.
+			local writeTarget: any = inst
 			local instHas = false
 			for prop, entry in pairs(props) do
 				local settled = true
 				if type(entry.Target) == "number" then
 					local np, nv, s = stepScalar(entry.Pos, entry.Vel, entry.Target, entry.Damping, entry.Freq, clamped)
 					entry.Pos, entry.Vel, settled = np, nv, s
-					(inst :: any)[prop] = np
+					writeTarget[prop] = np
 				elseif typeof(entry.Target) == "UDim2" then
-					local np, nv, s = stepUDim2(entry.Pos, entry.Vel, entry.Target, entry.Damping, entry.Freq, clamped)
-					entry.Pos, entry.Vel, settled = np, nv, s
-					(inst :: any)[prop] = np
+					local np, s = stepUDim2(entry.Pos, entry.Vel, entry.Target, entry.Damping, entry.Freq, clamped)
+					entry.Pos, settled = np, s
+					writeTarget[prop] = np
 				elseif typeof(entry.Target) == "Color3" then
-					local np, nv, s = stepColor3(entry.Pos, entry.Vel, entry.Target, entry.Damping, entry.Freq, clamped)
-					entry.Pos, entry.Vel, settled = np, nv, s
-					(inst :: any)[prop] = np
+					local np, s = stepColor3(entry.Pos, entry.Vel, entry.Target, entry.Damping, entry.Freq, clamped)
+					entry.Pos, settled = np, s
+					writeTarget[prop] = np
 				end
 				if settled then
 					props[prop] = nil
@@ -158,6 +175,7 @@ end
 
 function Spring.Stop(inst: Instance)
 	_active[inst] = nil
+	_missed[inst] = nil
 	if next(_active) == nil and _conn then
 		_conn:Disconnect()
 		_conn = nil
@@ -166,6 +184,7 @@ end
 
 function Spring.StopAll()
 	table.clear(_active)
+	table.clear(_missed)
 	if _conn then
 		_conn:Disconnect()
 		_conn = nil

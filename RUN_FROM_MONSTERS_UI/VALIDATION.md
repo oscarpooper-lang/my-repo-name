@@ -2,7 +2,7 @@
 
 ## Checks performed
 
-- 21 application `.luau` files compiled with the standalone Luau compiler (syntax only).
+- All 47 application `.luau` modules compiled with the standalone Luau compiler (syntax only), plus 8 static quality gates (strict headers, API surface, teardown coverage).
 - Roblox-aware static analysis passed with luau-lsp 1.70.1, an auto-generated Roblox instance sourcemap, and the `globalTypes.None.d.luau` definitions downloaded during this build. The analyzer reported only its informational definition-load message and a file-watcher warning, not application diagnostics.
 - Network stand-in: preview remote isolation even with a partial remote; state notifications and disconnect; mock coin, quest, purchase, cooldown gate, countdown, and teardown.
 - Animator stand-in: a shared animation clock, unsubscription, replacing an in-progress count-up, and teardown.

@@ -133,7 +133,6 @@ function MonsterHUD.New(playerGui: Instance)
 
 	local function buildSlots(cascade: boolean?)
 		slotTrove:Clean()
-		slotTrove = Trove.New()
 		table.clear(slotFrames)
 		table.clear(slotRefs)
 

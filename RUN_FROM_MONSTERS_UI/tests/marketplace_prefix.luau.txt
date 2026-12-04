@@ -16,4 +16,6 @@ function game:GetService(name)
     if name == "ReplicatedStorage" then return storage end
 end
 local require = function() return network end
+-- The controller resolves `script.Parent.Parent` (Controllers -> root) at load.
+local script = { Parent = { Parent = storageRoot } }
 local function loadMarketplace()

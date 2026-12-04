@@ -268,6 +268,7 @@ function RunnerHUD.New(playerGui: Instance)
 	--// DYNAMIC HEARTBEAT VIGNETTE & LOW-STAMINA AMBER FLASH (RenderStepped) --
 	local heartbeatPhase = 0
 	local staminaAlpha = 1
+	local vignetteParked = false
 	trove:Connect(RunService.RenderStepped, function(dt: number)
 		if not gui.Enabled then return end
 		-- Dynamic heartbeat vignette driven by MonsterDistance / MonsterProximity
@@ -276,6 +277,7 @@ function RunnerHUD.New(playerGui: Instance)
 		UISounds.SetDangerMuffle(prox)
 		DistortionFX.SetHeatHaze(math.clamp((prox - 0.35) / 0.65, 0, 1), UITheme.Tokens.Danger.Pulse)
 		if prox > 0.12 then
+			vignetteParked = false
 			local bpm = 65 + prox * 95
 			local prevBeat = math.floor(heartbeatPhase)
 			heartbeatPhase += (bpm / 60) * dt
@@ -285,8 +287,11 @@ function RunnerHUD.New(playerGui: Instance)
 			local pulse = math.pow(math.max(0, math.sin((heartbeatPhase % 1) * math.pi)), 3)
 			vignetteStroke.Transparency = 1 - (prox * (0.28 + 0.52 * pulse))
 			dangerEdge.BackgroundTransparency = 1 - (prox * 0.16 * pulse)
-		else
+		elseif not vignetteParked then
+			-- Park once: hide both layers (dangerEdge used to freeze mid-fade here)
+			vignetteParked = true
 			vignetteStroke.Transparency = 1
+			dangerEdge.BackgroundTransparency = 1
 		end
 
 		-- Peripheral stamina arc amber flash below 25%

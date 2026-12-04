@@ -15,6 +15,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Spring = require(script.Parent:WaitForChild("Spring"))
 local UISounds = require(script.Parent:WaitForChild("UISounds"))
+local UIAnimator = require(script.Parent:WaitForChild("UIAnimator"))
 
 local Juice = {}
 
@@ -85,38 +86,31 @@ function Juice.AttachSpringButton(
 	end
 end
 
---// 2. ROLLING ODOMETER COUNTER ---------------------------------------------
-local _rollTokens: { [TextLabel]: number } = setmetatable({}, { __mode = "k" }) :: any
+--// 2. ROLLING ODOMETER COUNTER (delegates to the shared 30 Hz step clock) --
+local function _cubicEaseOut(t: number): number
+	return 1 - (1 - t) * (1 - t) * (1 - t)
+end
 
 function Juice.RollNumber(label: TextLabel, fromVal: number, toVal: number, duration: number?, formatter: ((number) -> string)?)
-	local token = (_rollTokens[label] or 0) + 1
-	_rollTokens[label] = token
-	local dur = duration or 0.32
-	local fmt = formatter or function(n: number) return tostring(math.floor(n + 0.5)) end
-
 	local sc = label:FindFirstChildOfClass("UIScale")
 	if sc then
 		Spring.Impulse(sc, "Scale", 2.2, 0.52, 12)
 	end
 
-	task.spawn(function()
-		local elapsed = 0
-		while elapsed < dur and label.Parent and _rollTokens[label] == token do
-			elapsed += task.wait()
-			local alpha = math.clamp(elapsed / dur, 0, 1)
-			local eased = 1 - math.pow(1 - alpha, 3)
-			label.Text = fmt(fromVal + (toVal - fromVal) * eased)
-		end
-		if label.Parent and _rollTokens[label] == token then
-			label.Text = fmt(toVal)
-		end
-	end)
+	local fmt = formatter or function(n: number) return tostring(math.floor(n + 0.5)) end
+	UIAnimator.CountUp(label, fromVal, toVal, duration or 0.32, fmt, _cubicEaseOut)
 end
 
---// 3. 2D UI SPARK / CONFETTI BURST -----------------------------------------
+--// 3. 2D UI SPARK / CONFETTI BURST (one shared RenderStepped driver per burst)
 function Juice.Burst(parent: Instance, origin: UDim2, colors: { Color3 }, count: number?)
 	local n = math.clamp(count or 10, 4, 18)
 	local rng = Random.new()
+	type Spark = {
+		P: Frame, Stroke: UIStroke,
+		VX: number, VY: number, PX: number, PY: number,
+		SX: number, SY: number, Spin: number, Life: number, T: number,
+	}
+	local sparks: { Spark } = table.create(n)
 	for i = 1, n do
 		local angle = (i / n) * math.pi * 2 + rng:NextNumber(-0.3, 0.3)
 		local speed = rng:NextNumber(95, 220)
@@ -145,29 +139,40 @@ function Juice.Burst(parent: Instance, origin: UDim2, colors: { Color3 }, count:
 		st.Thickness = 1.5
 		st.Parent = p
 
-		local spin = rng:NextNumber(-360, 360)
-		local life = rng:NextNumber(0.38, 0.62)
-		local px, py = origin.X.Offset, origin.Y.Offset
-		local sx, sy = origin.X.Scale, origin.Y.Scale
-		local t = 0
-		local conn: RBXScriptConnection
-		conn = RunService.RenderStepped:Connect(function(dt: number)
-			t += dt
-			if t >= life or not p.Parent then
-				conn:Disconnect()
-				if p.Parent then p:Destroy() end
-				return
-			end
-			vy += 520 * dt
-			px += vx * dt
-			py += vy * dt
-			p.Position = UDim2.new(sx, px, sy, py)
-			p.Rotation += spin * dt
-			local a = t / life
-			p.BackgroundTransparency = a * a
-			st.Transparency = a * a
-		end)
+		table.insert(sparks, {
+			P = p, Stroke = st,
+			VX = vx, VY = vy, PX = origin.X.Offset, PY = origin.Y.Offset,
+			SX = origin.X.Scale, SY = origin.Y.Scale,
+			Spin = rng:NextNumber(-360, 360),
+			Life = rng:NextNumber(0.38, 0.62), T = 0,
+		})
 	end
+	local conn: RBXScriptConnection? = nil
+	conn = RunService.RenderStepped:Connect(function(dt: number)
+		local alive = false
+		for _, s in ipairs(sparks) do
+			if s.T < s.Life and s.P.Parent then
+				s.T += dt
+				if s.T >= s.Life then
+					s.P:Destroy()
+				else
+					alive = true
+					s.VY += 520 * dt
+					s.PX += s.VX * dt
+					s.PY += s.VY * dt
+					s.P.Position = UDim2.new(s.SX, s.PX, s.SY, s.PY)
+					s.P.Rotation += s.Spin * dt
+					local a = s.T / s.Life
+					s.P.BackgroundTransparency = a * a
+					s.Stroke.Transparency = a * a
+				end
+			end
+		end
+		if not alive and conn then
+			conn:Disconnect()
+			conn = nil
+		end
+	end)
 end
 
 --// 4. CLICK / ABILITY NEON RIPPLE RING -------------------------------------
@@ -260,7 +265,7 @@ function Juice.ReadySlam(target: GuiObject, accent: Color3, labelText: string?)
 end
 
 --// 6. DIAGONAL GLOSSY SHIMMER SWEEP ----------------------------------------
-function Juice.Shimmer(frame: GuiObject, interval: number?)
+function Juice.Shimmer(frame: GuiObject, interval: number?): () -> ()
 	local overlay = Instance.new("Frame")
 	overlay.Name = "ShimmerSweep"
 	overlay.Size = UDim2.fromScale(1, 1)
@@ -288,17 +293,42 @@ function Juice.Shimmer(frame: GuiObject, interval: number?)
 	grad.Parent = overlay
 
 	local waitSec = interval or 3.2
-	task.spawn(function()
-		while overlay.Parent do
-			grad.Offset = Vector2.new(-1.2, 0)
-			local tw = TweenService:Create(grad, TweenInfo.new(0.75, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-				Offset = Vector2.new(1.2, 0),
-			})
-			tw:Play()
-			tw.Completed:Wait()
-			task.wait(waitSec)
+	-- Self-perpetuating delay chain (no polling thread, no :Wait): the sweep
+	-- stops by itself when the overlay is destroyed and can be cancelled early.
+	local cancelled = false
+	local activeTween: Tween? = nil
+	local function sweep()
+		if cancelled or not overlay.Parent then
+			return
 		end
-	end)
+		grad.Offset = Vector2.new(-1.2, 0)
+		local tw = TweenService:Create(grad, TweenInfo.new(0.75, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+			Offset = Vector2.new(1.2, 0),
+		})
+		activeTween = tw
+		tw:Play()
+		tw.Completed:Once(function()
+			activeTween = nil
+			if cancelled or not overlay.Parent then
+				return
+			end
+			task.delay(waitSec, sweep)
+		end)
+	end
+	sweep()
+	return function()
+		cancelled = true
+		local tw = activeTween
+		activeTween = nil
+		if tw then
+			pcall(function()
+				tw:Cancel()
+			end)
+		end
+		if overlay.Parent then
+			overlay:Destroy()
+		end
+	end
 end
 
 --// 7. STAGGERED 35ms ELASTIC CASCADE ENTRANCE ------------------------------

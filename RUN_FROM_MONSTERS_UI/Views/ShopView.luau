@@ -141,7 +141,6 @@ function ShopView.New(modalParent: Instance)
 
 	local function rebuildGrid()
 		cardTrove:Clean()
-		cardTrove = Trove.New()
 		for _, c in ipairs(grid:GetChildren()) do
 			if c:IsA("GuiObject") then c:Destroy() end
 		end

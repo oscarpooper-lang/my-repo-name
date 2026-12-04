@@ -103,16 +103,17 @@ end
 function InputController.StartModeTracking()
 	if _modeConn then return end
 	local initial: InputMode = "KeyboardMouse"
+	local detected: InputMode? = nil
 	pcall(function()
-		local detected = classifyInputType(UserInputService:GetLastInputType())
-		if detected then
-			initial = detected
-		elseif UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
-			initial = "Touch"
-		elseif UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
-			initial = "Gamepad"
-		end
+		detected = classifyInputType(UserInputService:GetLastInputType())
 	end)
+	if detected then
+		initial = detected
+	elseif UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+		initial = "Touch"
+	elseif UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
+		initial = "Gamepad"
+	end
 	UIStore.Set("InputMode", initial)
 	pcall(function()
 		_modeConn = UserInputService.LastInputTypeChanged:Connect(function(t: Enum.UserInputType)

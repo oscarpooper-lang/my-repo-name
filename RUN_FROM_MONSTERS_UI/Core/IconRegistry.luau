@@ -141,9 +141,103 @@ function IconRegistry.HasUploadedAtlas(): boolean
 	return IconRegistry.ATLAS_ASSET_ID ~= "" and IconRegistry.ATLAS_ASSET_ID ~= "rbxassetid://0"
 end
 
+-- Detached badge prototypes (one per icon): shop grids and hotbars Clone a
+-- ~7-instance badge dozens of times, which is far cheaper than rebuilding it.
+local _badgePrototypes: { [string]: Frame } = {}
+
+local function buildBadge(iconName: string, spec: IconSpec, accent: Color3): Frame
+	local holder = Instance.new("Frame")
+	holder.Name = "Icon_" .. iconName
+	holder.BackgroundColor3 = if spec.Status == "PLACEHOLDER" then Color3.fromHex("#182034") else Color3.fromHex("#0E1526")
+	holder.BackgroundTransparency = 0.08
+	holder.BorderSizePixel = 0
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 7)
+	corner.Parent = holder
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "IconStroke"
+	stroke.Color = accent
+	stroke.Thickness = if spec.Status == "PLACEHOLDER" then 1.5 else 1.2
+	stroke.Transparency = if spec.Status == "PLACEHOLDER" then 0.2 else 0.45
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = holder
+
+	local codeLabel = Instance.new("TextLabel")
+	codeLabel.Name = "Code"
+	codeLabel.Size = UDim2.fromScale(1, 1)
+	codeLabel.BackgroundTransparency = 1
+	codeLabel.Font = UITheme.Fonts.DisplayBold
+	codeLabel.Text = spec.Code
+	codeLabel.TextColor3 = accent
+	codeLabel.TextScaled = true
+	codeLabel.Parent = holder
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 3)
+	pad.PaddingRight = UDim.new(0, 3)
+	pad.PaddingTop = UDim.new(0, 3)
+	pad.PaddingBottom = UDim.new(0, 3)
+	pad.Parent = codeLabel
+
+	if spec.Status == "PLACEHOLDER" then
+		-- Subtle corner tag so devs can instantly spot genre-placeholder slots
+		local tag = Instance.new("TextLabel")
+		tag.Name = "PlaceholderTag"
+		tag.AnchorPoint = Vector2.new(1, 0)
+		tag.Position = UDim2.new(1, -1, 0, 1)
+		tag.Size = UDim2.fromOffset(14, 9)
+		tag.BackgroundColor3 = accent
+		tag.BackgroundTransparency = 0.15
+		tag.BorderSizePixel = 0
+		tag.Font = UITheme.Fonts.Mono
+		tag.Text = "PH"
+		tag.TextSize = 7
+		tag.TextColor3 = UITheme.Colors.Background
+		tag.Parent = holder
+		local tc = Instance.new("UICorner")
+		tc.CornerRadius = UDim.new(0, 3)
+		tc.Parent = tag
+	end
+
+	return holder
+end
+
 function IconRegistry.Create(iconName: string, size: UDim2, overrideAccent: Color3?, compactBadge: boolean?): Frame
 	local spec = IconRegistry.Get(iconName)
 	local accent = overrideAccent or spec.Accent
+
+	-- Case 3 first (most common pre-upload path): clone the cached badge
+	-- prototype instead of rebuilding ~7 instances per icon.
+	local wantsSprite = (spec.AssetId and spec.AssetId ~= "" and spec.AssetId ~= "rbxassetid://0")
+		or (spec.Status == "ATLAS" and spec.RectOffset and spec.RectSize and IconRegistry.HasUploadedAtlas())
+	if not wantsSprite then
+		local proto = _badgePrototypes[iconName]
+		if not proto then
+			proto = buildBadge(iconName, spec, spec.Accent)
+			_badgePrototypes[iconName] = proto
+		end
+		local badge = (proto :: Frame):Clone()
+		badge.Name = "Icon_" .. iconName
+		badge.Size = size
+		badge.BackgroundTransparency = if compactBadge and spec.Status ~= "PLACEHOLDER" then 0.25 else 0.08
+		if accent ~= spec.Accent then
+			local stroke = badge:FindFirstChild("IconStroke")
+			if stroke and stroke:IsA("UIStroke") then
+				(stroke :: UIStroke).Color = accent
+			end
+			local codeLabel = badge:FindFirstChild("Code")
+			if codeLabel and codeLabel:IsA("TextLabel") then
+				(codeLabel :: TextLabel).TextColor3 = accent
+			end
+			local tag = badge:FindFirstChild("PlaceholderTag")
+			if tag and tag:IsA("TextLabel") then
+				(tag :: TextLabel).BackgroundColor3 = accent
+			end
+		end
+		return badge
+	end
 
 	local holder = Instance.new("Frame")
 	holder.Name = "Icon_" .. iconName
@@ -175,59 +269,6 @@ function IconRegistry.Create(iconName: string, size: UDim2, overrideAccent: Colo
 		img.ScaleType = Enum.ScaleType.Fit
 		img.Parent = holder
 		return holder
-	end
-
-	-- Case 3: Styled Genre Placeholder Badge (or clean pre-upload emblem)
-	local isPlaceholder = spec.Status == "PLACEHOLDER"
-	holder.BackgroundColor3 = if isPlaceholder then Color3.fromHex("#182034") else Color3.fromHex("#0E1526")
-	holder.BackgroundTransparency = if compactBadge and not isPlaceholder then 0.25 else 0.08
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 7)
-	corner.Parent = holder
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = accent
-	stroke.Thickness = if isPlaceholder then 1.5 else 1.2
-	stroke.Transparency = if isPlaceholder then 0.2 else 0.45
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = holder
-
-	local codeLabel = Instance.new("TextLabel")
-	codeLabel.Name = "Code"
-	codeLabel.Size = UDim2.fromScale(1, 1)
-	codeLabel.BackgroundTransparency = 1
-	codeLabel.Font = UITheme.Fonts.DisplayBold
-	codeLabel.Text = spec.Code
-	codeLabel.TextColor3 = accent
-	codeLabel.TextScaled = true
-	codeLabel.Parent = holder
-
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 3)
-	pad.PaddingRight = UDim.new(0, 3)
-	pad.PaddingTop = UDim.new(0, 3)
-	pad.PaddingBottom = UDim.new(0, 3)
-	pad.Parent = codeLabel
-
-	if isPlaceholder then
-		-- Subtle corner tag so devs can instantly spot genre-placeholder slots
-		local tag = Instance.new("TextLabel")
-		tag.Name = "PlaceholderTag"
-		tag.AnchorPoint = Vector2.new(1, 0)
-		tag.Position = UDim2.new(1, -1, 0, 1)
-		tag.Size = UDim2.fromOffset(14, 9)
-		tag.BackgroundColor3 = accent
-		tag.BackgroundTransparency = 0.15
-		tag.BorderSizePixel = 0
-		tag.Font = UITheme.Fonts.Mono
-		tag.Text = "PH"
-		tag.TextSize = 7
-		tag.TextColor3 = UITheme.Colors.Background
-		tag.Parent = holder
-		local tc = Instance.new("UICorner")
-		tc.CornerRadius = UDim.new(0, 3)
-		tc.Parent = tag
 	end
 
 	return holder

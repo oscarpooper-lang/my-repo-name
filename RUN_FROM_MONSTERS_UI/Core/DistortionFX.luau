@@ -39,6 +39,8 @@ type GhostEntry = {
 	RedGhost: TextLabel,
 	MaxSplitPx: number,
 	BaseSplitPx: number,
+	LastSplitPx: number,
+	LastBaseP: UDim2?,
 	Conn: RBXScriptConnection?,
 }
 
@@ -289,15 +291,20 @@ local function stepFX(dt: number)
 			local jitter = if effChroma > 0.05 then math.sin(now * 58) * effChroma * 2.5 else 0
 			local splitPx = if enabled then (entry.BaseSplitPx + effChroma * entry.MaxSplitPx + math.abs(jitter)) else 0
 			local vis = enabled and splitPx > 0.35 and entry.Source.Visible
-			entry.CyanGhost.Visible = vis
-			entry.RedGhost.Visible = vis
-			if vis then
-				local alpha = math.clamp(0.42 + effChroma * 0.38, 0.22, 0.82)
-				entry.CyanGhost.TextTransparency = 1 - alpha
-				entry.RedGhost.TextTransparency = 1 - alpha
-				local baseP = if entry.CyanGhost.Parent == entry.Source then UDim2.fromOffset(0, 0) else entry.Source.Position
-				entry.CyanGhost.Position = UDim2.new(baseP.X.Scale, baseP.X.Offset - splitPx, baseP.Y.Scale, baseP.Y.Offset - splitPx * 0.25)
-				entry.RedGhost.Position = UDim2.new(baseP.X.Scale, baseP.X.Offset + splitPx, baseP.Y.Scale, baseP.Y.Offset + splitPx * 0.25)
+			local baseP = if entry.CyanGhost.Parent == entry.Source then UDim2.fromOffset(0, 0) else entry.Source.Position
+			local moved = entry.LastBaseP == nil or baseP ~= entry.LastBaseP
+			if vis ~= entry.CyanGhost.Visible or (vis and (math.abs(splitPx - entry.LastSplitPx) > 0.02 or moved)) then
+				entry.LastSplitPx = splitPx
+				entry.LastBaseP = baseP
+				entry.CyanGhost.Visible = vis
+				entry.RedGhost.Visible = vis
+				if vis then
+					local alpha = math.clamp(0.42 + effChroma * 0.38, 0.22, 0.82)
+					entry.CyanGhost.TextTransparency = 1 - alpha
+					entry.RedGhost.TextTransparency = 1 - alpha
+					entry.CyanGhost.Position = UDim2.new(baseP.X.Scale, baseP.X.Offset - splitPx, baseP.Y.Scale, baseP.Y.Offset - splitPx * 0.25)
+					entry.RedGhost.Position = UDim2.new(baseP.X.Scale, baseP.X.Offset + splitPx, baseP.Y.Scale, baseP.Y.Offset + splitPx * 0.25)
+				end
 			end
 		end
 	end
@@ -321,17 +328,27 @@ local function stepFX(dt: number)
 		end
 	end
 
-	-- 4. Heat-Haze Shimmer
+	-- 4. Heat-Haze Shimmer (parked while settled: no invisible offset animation)
 	local targetHaze = if enabled then _hazeTargetAlpha else 0
 	_hazeAlpha += (targetHaze - _hazeAlpha) * math.min(1, clampedDt * 6)
-	local hazeTrans = 1 - math.clamp(_hazeAlpha * 0.38, 0, 0.42)
-	if _hazeTop and _hazeTopGrad then
-		_hazeTop.BackgroundTransparency = hazeTrans
-		_hazeTopGrad.Offset = Vector2.new(math.sin(now * 3.2) * 0.45, 0)
-	end
-	if _hazeBot and _hazeBotGrad then
-		_hazeBot.BackgroundTransparency = hazeTrans
-		_hazeBotGrad.Offset = Vector2.new(-math.sin(now * 2.8) * 0.45, 0)
+	if targetHaze == 0 and _hazeAlpha < 0.004 then
+		_hazeAlpha = 0
+		if _hazeTop and _hazeTop.BackgroundTransparency ~= 1 then
+			_hazeTop.BackgroundTransparency = 1
+		end
+		if _hazeBot and _hazeBot.BackgroundTransparency ~= 1 then
+			_hazeBot.BackgroundTransparency = 1
+		end
+	else
+		local hazeTrans = 1 - math.clamp(_hazeAlpha * 0.38, 0, 0.42)
+		if _hazeTop and _hazeTopGrad then
+			_hazeTop.BackgroundTransparency = hazeTrans
+			_hazeTopGrad.Offset = Vector2.new(math.sin(now * 3.2) * 0.45, 0)
+		end
+		if _hazeBot and _hazeBotGrad then
+			_hazeBot.BackgroundTransparency = hazeTrans
+			_hazeBotGrad.Offset = Vector2.new(-math.sin(now * 2.8) * 0.45, 0)
+		end
 	end
 
 	-- 5. Glitch Slice Tear Bars
@@ -365,13 +382,31 @@ local function stepFX(dt: number)
 	end
 	if _blurEffect and _blurEffect.Parent then
 		local targetBlur = if isDofEnabled() then ((if _modalDofCount > 0 then 11 else 0) + _impactBlur) else 0
-		_blurEffect.Size += (targetBlur - _blurEffect.Size) * math.min(1, clampedDt * 12)
+		local nextSize = _blurEffect.Size + (targetBlur - _blurEffect.Size) * math.min(1, clampedDt * 12)
+		if math.abs(nextSize - targetBlur) < 0.02 then
+			nextSize = targetBlur
+		end
+		if nextSize ~= _blurEffect.Size then
+			_blurEffect.Size = nextSize
+		end
 	end
 	if _colorEffect and _colorEffect.Parent then
 		local targetContrast = if enabled then (effChroma * 0.18) else 0
 		local targetSat = if enabled then (effChroma * 0.22 + _warpAlpha * 0.12) else 0
-		_colorEffect.Contrast += (targetContrast - _colorEffect.Contrast) * math.min(1, clampedDt * 10)
-		_colorEffect.Saturation += (targetSat - _colorEffect.Saturation) * math.min(1, clampedDt * 10)
+		local nextContrast = _colorEffect.Contrast + (targetContrast - _colorEffect.Contrast) * math.min(1, clampedDt * 10)
+		if math.abs(nextContrast - targetContrast) < 0.001 then
+			nextContrast = targetContrast
+		end
+		if nextContrast ~= _colorEffect.Contrast then
+			_colorEffect.Contrast = nextContrast
+		end
+		local nextSat = _colorEffect.Saturation + (targetSat - _colorEffect.Saturation) * math.min(1, clampedDt * 10)
+		if math.abs(nextSat - targetSat) < 0.001 then
+			nextSat = targetSat
+		end
+		if nextSat ~= _colorEffect.Saturation then
+			_colorEffect.Saturation = nextSat
+		end
 	end
 
 	if math.abs(_fovPunch) > 0.02 then
@@ -485,9 +520,12 @@ function DistortionFX.SetSpeedWarp(alpha: number, color: Color3?)
 	end
 end
 
+local _hazeColor: Color3? = nil
+
 function DistortionFX.SetHeatHaze(alpha: number, color: Color3?)
 	_hazeTargetAlpha = math.clamp(alpha, 0, 1)
-	if color then
+	if color and color ~= _hazeColor then
+		_hazeColor = color
 		if _hazeTop then _hazeTop.BackgroundColor3 = color end
 		if _hazeBot then _hazeBot.BackgroundColor3 = color end
 	end
@@ -556,6 +594,8 @@ function DistortionFX.AttachChromaticText(label: TextLabel, maxSplitPx: number?,
 		RedGhost = red,
 		MaxSplitPx = maxPx,
 		BaseSplitPx = basePx,
+		LastSplitPx = -1,
+		LastBaseP = nil,
 		Conn = conn,
 	}
 	_ghosts[token] = entry

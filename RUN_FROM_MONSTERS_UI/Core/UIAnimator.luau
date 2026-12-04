@@ -109,13 +109,16 @@ function UIAnimator.RegisterStep(callback: (number) -> ()): StepSubscription
 end
 
 --// COUNT-UP TICKER ---------------------------------------------------------
-function UIAnimator.CountUp(label: TextLabel, from: number, to: number, duration: number?, formatter: ((number) -> string)?)
+function UIAnimator.CountUp(label: TextLabel, from: number, to: number, duration: number?, formatter: ((number) -> string)?, ease: ((number) -> number)?)
 	if _countSteps[label] then
 		_countSteps[label]:Disconnect()
 	end
 	local span = math.max(duration or 0.5, 0.001)
 	local formatValue = formatter or function(n: number)
 		return tostring(math.floor(n))
+	end
+	local easeOut = ease or function(t: number)
+		return 1 - (1 - t) * (1 - t)
 	end
 	local elapsed = 0
 	local conn: StepSubscription
@@ -127,8 +130,9 @@ function UIAnimator.CountUp(label: TextLabel, from: number, to: number, duration
 		end
 		elapsed += dt
 		local t = math.clamp(elapsed / span, 0, 1)
-		label.Text = formatValue(from + (to - from) * (1 - (1 - t) * (1 - t)))
+		label.Text = formatValue(from + (to - from) * easeOut(t))
 		if t >= 1 then
+			label.Text = formatValue(to)
 			conn:Disconnect()
 			_countSteps[label] = nil
 		end
@@ -240,7 +244,8 @@ function UIAnimator.Pulse(gui: GuiObject, peakScale: number?, duration: number?)
 	local scale = getScale(gui)
 	local half = (duration or 0.2) / 2
 	local up = UIAnimator.Play(scale, TweenInfo.new(half, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = peakScale or 1.06 }, "pulse")
-	up.Completed:Connect(function(state)
+	-- Once (not Connect): the rebound listener must not outlive the tween.
+	up.Completed:Once(function(state)
 		if state ~= Enum.PlaybackState.Completed or _destroyed or not scale.Parent then return end
 		UIAnimator.Play(scale, TweenInfo.new(half, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }, "pulse")
 	end)

@@ -102,8 +102,17 @@ function RadialMeter.New(opts: RadialMeterOptions): RadialMeterHandle
 	local rightSpin, rightStroke = makeHalf("Right", 0.5)
 	local leftSpin, leftStroke = makeHalf("Left", 0)
 
+	-- Idempotency cache: cooldown sweeps re-fire SetProgress every tick.
+	-- (-1 sentinel so the initial setProgress(1) below always applies.)
+	local lastProgress = -1
+	local lastColor = color
+
 	local function setProgress(alpha01: number)
 		local p = math.clamp(alpha01, 0, 1)
+		if math.abs(p - lastProgress) < 0.0015 then
+			return
+		end
+		lastProgress = p
 		local deg = p * 360
 		if deg <= 180 then
 			rightSpin.Rotation = deg - 180
@@ -126,6 +135,10 @@ function RadialMeter.New(opts: RadialMeterOptions): RadialMeterHandle
 			setProgress(alpha01)
 		end,
 		SetColor = function(_self, col: Color3)
+			if col == lastColor then
+				return
+			end
+			lastColor = col
 			color = col
 			rightStroke.Color = col
 			leftStroke.Color = col

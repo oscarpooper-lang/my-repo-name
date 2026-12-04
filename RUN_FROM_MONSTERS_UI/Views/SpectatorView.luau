@@ -168,6 +168,12 @@ function SpectatorView.New(playerGui: Instance)
 
 	-- Live runner telemetry polling (10 Hz to stay zero-overhead)
 	local accum = 0
+	-- Per-target part cache: re-resolved only when the spectated player (or
+	-- their character) changes, instead of walking the hierarchy every tick.
+	local cachedChar: Model? = nil
+	local cachedHum: Humanoid? = nil
+	local cachedHrp: BasePart? = nil
+	local lastTelemetry = ""
 	trove:Connect(RunService.Heartbeat, function(dt: number)
 		if not gui.Enabled then return end
 		accum += dt
@@ -176,26 +182,39 @@ function SpectatorView.New(playerGui: Instance)
 
 		local hp, maxHp, speed = 100, 100, 0
 		local t = currentTarget
-		if t and t.Character then
-			local hum = t.Character:FindFirstChildOfClass("Humanoid")
-			local hrp = t.Character:FindFirstChild("HumanoidRootPart")
-			if hum then
-				hp = math.floor(hum.Health)
-				maxHp = math.max(1, math.floor(hum.MaxHealth))
-			end
-			if hrp and hrp:IsA("BasePart") then
-				speed = math.floor(hrp.AssemblyLinearVelocity.Magnitude)
-			end
+		local char = if t then t.Character else nil
+		if char ~= cachedChar then
+			cachedChar = char
+			cachedHum = if char then char:FindFirstChildOfClass("Humanoid") :: Humanoid? else nil
+			local found = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			cachedHrp = if found and found:IsA("BasePart") then found else nil
+		end
+		if cachedHum and not cachedHum.Parent then
+			cachedHum = nil
+		end
+		if cachedHrp and not cachedHrp.Parent then
+			cachedHrp = nil
+		end
+		if cachedHum then
+			hp = math.floor(cachedHum.Health)
+			maxHp = math.max(1, math.floor(cachedHum.MaxHealth))
+		end
+		if cachedHrp then
+			speed = math.floor(cachedHrp.AssemblyLinearVelocity.Magnitude)
 		end
 
 		local dist = tonumber(UIStore.Get("MonsterDistance")) or 999
 		local ratio = math.clamp(hp / math.max(1, maxHp), 0, 1)
 		hpMeter:SetValue(ratio)
 		hpMeter:SetColor(if ratio <= 0.3 then UITheme.Colors.MonsterCrimson else UITheme.Colors.SuccessGreen)
-		telemetryLabel.Text = string.format(
+		local text = string.format(
 			"HP %d/%d  •  %d STUDS/S  •  KAIJU %s",
 			hp, maxHp, speed, if dist < 900 then string.format("%dm", math.floor(dist)) else "--"
 		)
+		if text ~= lastTelemetry then
+			lastTelemetry = text
+			telemetryLabel.Text = text
+		end
 		telemetryLabel.TextColor3 = if dist < 45 then UITheme.Colors.MonsterCrimson else UITheme.Tokens.Text.Secondary
 	end)
 

@@ -7,6 +7,12 @@ local function signal()
         table.insert(callbacks, item)
         return {Disconnect=function() item.live=false end}
     end
+    function s:Once(fn)
+        local item = {fn=nil, live=true}
+        item.fn = function(...) if item.live then item.live = false; fn(...) end end
+        table.insert(callbacks, item)
+        return {Disconnect=function() item.live=false end}
+    end
     function s:Fire(...) for _, item in ipairs(table.clone(callbacks)) do if item.live then item.fn(...) end end end
     function s:Count() local n=0; for _, item in ipairs(callbacks) do if item.live then n += 1 end end; return n end
     return s
@@ -23,17 +29,30 @@ local Enum = setmetatable({}, {__index=function(_, typ)
     return enumTypes[typ]
 end})
 local vector = {}
-vector.__index = vector
+vector.__index = function(self, key)
+    if key == "Magnitude" then local x,y,z=self.X or 0,self.Y or 0,self.Z or 0; return math.sqrt(x*x+y*y+z*z) end
+    if key == "Unit" then
+        local x,y,z=self.X or 0,self.Y or 0,self.Z or 0; local m=math.sqrt(x*x+y*y+z*z)
+        if m == 0 then return setmetatable({X=0,Y=0,Z=0},vector) end
+        return setmetatable({X=x/m,Y=y/m,Z=z/m},vector)
+    end
+    return vector[key]
+end
 vector.__add = function(a,b) return setmetatable({X=(a.X or 0)+(b.X or 0),Y=(a.Y or 0)+(b.Y or 0),Z=(a.Z or 0)+(b.Z or 0)},vector) end
 vector.__sub = function(a,b) return setmetatable({X=(a.X or 0)-(b.X or 0),Y=(a.Y or 0)-(b.Y or 0),Z=(a.Z or 0)-(b.Z or 0)},vector) end
-vector.__mul = function(a,b) return a end
+vector.__mul = function(a,b) if type(a)=="number" then a,b=b,a end; if type(b)=="number" then return setmetatable({X=(a.X or 0)*b,Y=(a.Y or 0)*b,Z=(a.Z or 0)*b},vector) end; return a end
+vector.__div = function(a,b) if type(b)=="number" then return setmetatable({X=(a.X or 0)/b,Y=(a.Y or 0)/b,Z=(a.Z or 0)/b},vector) end; return a end
+function vector:Dot(b) return (self.X or 0)*(b.X or 0)+(self.Y or 0)*(b.Y or 0)+(self.Z or 0)*(b.Z or 0) end
 local Vector2 = {new=function(x,y) return setmetatable({X=x or 0,Y=y or 0},vector) end}
 local Vector3 = {new=function(x,y,z) return setmetatable({X=x or 0,Y=y or 0,Z=z or 0},vector) end}
+Vector2.zero=Vector2.new(0,0); Vector2.one=Vector2.new(1,1); Vector2.xAxis=Vector2.new(1,0); Vector2.yAxis=Vector2.new(0,1)
+Vector3.zero=Vector3.new(0,0,0); Vector3.one=Vector3.new(1,1,1); Vector3.xAxis=Vector3.new(1,0,0); Vector3.yAxis=Vector3.new(0,1,0); Vector3.zAxis=Vector3.new(0,0,1)
 local cf = {}
 cf.__index = cf
-cf.__mul = function(a,b) return setmetatable({},cf) end
-cf.__add = function(a,b) return setmetatable({},cf) end
-local CFrame = {new=function(...) return setmetatable({},cf) end, Angles=function(...) return setmetatable({},cf) end}
+local function newCF(pos) return setmetatable({Position=pos or Vector3.new(0,0,0),LookVector=Vector3.new(0,0,-1),RightVector=Vector3.new(1,0,0),UpVector=Vector3.new(0,1,0)},cf) end
+cf.__mul = function(a,b) return newCF() end
+cf.__add = function(a,b) return newCF() end
+local CFrame = {new=function(...) local a=...; if type(a)=="table" and a.X~=nil then return newCF(a) end; return newCF() end, Angles=function(...) return newCF() end}
 local UDim = {new=function(scale,offset) return {Scale=scale,Offset=offset} end}
 local dim = {}
 dim.__index = dim
@@ -49,12 +68,17 @@ function Color3.fromHex(hex) return Color3.new(1,1,1) end
 function Color3.fromRGB(r,g,b) return Color3.new(r/255,g/255,b/255) end
 local ColorSequence = {new=function(...) return {} end}
 local ColorSequenceKeypoint = {new=function(...) return {} end}
+local NumberRange = {new=function(...) return {} end}
+local NumberSequence = {new=function(...) return {} end}
+local NumberSequenceKeypoint = {new=function(...) return {} end}
+local Random = {new=function(...) return {NextNumber=function(self,a,b) return (a or 0) end, NextInteger=function(self,a,b) return (a or 0) end} end}
+local DateTime = {now=function() return {UnixTimestampMillis=0} end}
 local TweenInfo = {new=function(...) return {} end}
 local instanceMethods = {}
 local meta = {}
 local GUI = {Frame=true,ScrollingFrame=true,ViewportFrame=true,TextLabel=true,TextButton=true,ImageLabel=true,ImageButton=true,TextBox=true}
 local BASE = {Part=true,WedgePart=true,CornerWedgePart=true,MeshPart=true}
-local events = {Activated=true,MouseEnter=true,MouseLeave=true,MouseButton1Down=true,MouseButton1Up=true,TouchTap=true,InputBegan=true,InputEnded=true,InputChanged=true,Destroying=true,ChildAdded=true,PlayerRemoving=true,WindowFocusReleased=true,Heartbeat=true,RenderStepped=true,Completed=true}
+local events = {Activated=true,MouseEnter=true,MouseLeave=true,MouseButton1Down=true,MouseButton1Up=true,TouchTap=true,InputBegan=true,InputEnded=true,InputChanged=true,Destroying=true,ChildAdded=true,CharacterAdded=true,LastInputTypeChanged=true,PlayerRemoving=true,WindowFocusReleased=true,Heartbeat=true,RenderStepped=true,Completed=true}
 meta.__index = function(self,key)
     if instanceMethods[key] then return instanceMethods[key] end
     local value = self._props[key]
@@ -77,9 +101,13 @@ meta.__newindex = function(self,key,value)
 end
 local Instance = {}
 function Instance.new(class)
-    local p = {ClassName=class,Name=class,Parent=nil,Visible=true,Enabled=true,AbsoluteSize=Vector2.new(1280,720),AbsolutePosition=Vector2.new(0,0),BackgroundTransparency=0,TextTransparency=0,TextStrokeTransparency=1,ImageTransparency=0,Transparency=0,Position=UDim2.fromOffset(0,0),Size=UDim2.fromOffset(0,0),Rotation=0}
+    local p = {ClassName=class,Name=class,Parent=nil,Visible=true,Enabled=true,AbsoluteSize=Vector2.new(1280,720),AbsolutePosition=Vector2.new(0,0),BackgroundTransparency=0,TextTransparency=0,TextStrokeTransparency=1,ImageTransparency=0,Transparency=0,Position=UDim2.fromOffset(0,0),Size=UDim2.fromOffset(0,0),AnchorPoint=Vector2.new(0,0),Rotation=0,ZIndex=1,LayoutOrder=0,DisplayOrder=0,Scale=1,Thickness=1,Value=0,Volume=0.5,PlaybackSpeed=1}
     local v=setmetatable({_props=p,_children={},_attributes={},_changes={}},meta)
     if class == "BindableEvent" then p.Event=signal() end
+    if class == "BlurEffect" then p.Size=0 end
+    if class == "ColorCorrectionEffect" then p.Contrast=0; p.Saturation=0 end
+    if class == "Camera" then p.CFrame=newCF() end
+    if BASE[class] then p.AssemblyLinearVelocity=Vector3.new(0,0,0); p.CFrame=newCF() end
     return v
 end
 function instanceMethods:IsA(name)
@@ -99,18 +127,39 @@ end
 function instanceMethods:WaitForChild(name) local child=self:FindFirstChild(name); assert(child, "missing " .. name .. " under " .. self.Name); return child end
 function instanceMethods:FindFirstChildOfClass(class) for _,c in ipairs(self._children) do if c:IsA(class) then return c end end return nil end
 function instanceMethods:GetPropertyChangedSignal(prop) local s=self._changes[prop]; if not s then s=signal(); self._changes[prop]=s end; return s end
+function instanceMethods:GetAttributeChangedSignal(attr) local key="Attr:"..tostring(attr); local s=self._changes[key]; if not s then s=signal(); self._changes[key]=s end; return s end
+function instanceMethods:GetGuiInset() return Vector2.new(0,58) end
+function instanceMethods:GetCoreGuiEnabled(coreType) return true end
+function instanceMethods:PreloadAsync(list, cb) if type(cb)=="function" then for _ in ipairs(list or {}) do cb() end end end
 function instanceMethods:SetAttribute(k,v) self._attributes[k]=v end
 function instanceMethods:GetAttribute(k) return self._attributes[k] end
 function instanceMethods:Destroy() self.Destroying:Fire(); for _,c in ipairs(self:GetChildren()) do c:Destroy() end; self.Parent=nil end
+function instanceMethods:Clone()
+    local copy=Instance.new(self.ClassName)
+    for k,v in pairs(self._props) do if k~="Parent" then copy._props[k]=v end end
+    for k,v in pairs(self._attributes) do copy._attributes[k]=v end
+    for _,c in ipairs(self._children) do c:Clone().Parent=copy end
+    return copy
+end
+function instanceMethods:FindFirstAncestorOfClass(class)
+    local p=self._props.Parent
+    while p do if p:IsA(class) then return p end; p=p._props.Parent end
+    return nil
+end
+function instanceMethods:GetMouseLocation() return Vector2.new(640,360) end
+function instanceMethods:FireServer(...) end
+function instanceMethods:InvokeServer(...) return nil end
 function instanceMethods:Fire(...) self.Event:Fire(...) end
 local services = {}
-for _, name in ipairs({"ReplicatedStorage","Players","RunService","UserInputService","TweenService","SoundService","MarketplaceService"}) do services[name] = Instance.new(name) end
-local player=Instance.new("Player"); player.Name="LocalPlayer"; services.Players.LocalPlayer=player
+for _, name in ipairs({"ReplicatedStorage","Players","RunService","UserInputService","TweenService","SoundService","MarketplaceService","GuiService","Lighting","StarterGui","ContentProvider"}) do services[name] = Instance.new(name) end
+services.GuiService.TopbarInset = {Height=58, Min=Vector2.new(204,0)}
+local player=Instance.new("Player"); player.Name="LocalPlayer"; player.DisplayName="LocalPlayer"; player.UserId=1; services.Players.LocalPlayer=player
 local playerGui=Instance.new("PlayerGui"); playerGui.Parent=player
 function instanceMethods:GetPlayers() return {player} end
 local workspace=Instance.new("Workspace")
 workspace.CurrentCamera=Instance.new("Camera")
 workspace.CurrentCamera.ViewportSize=Vector2.new(1280,720)
+workspace.CurrentCamera.FieldOfView=70
 function instanceMethods:GetServerTimeNow() return 0 end
 function instanceMethods:Create(instance,info,props)
     local t=Instance.new("Tween")
@@ -122,18 +171,45 @@ function instanceMethods:Cancel() self.Completed:Fire(Enum.PlaybackState.Cancell
 local game={}
 function game:GetService(name) assert(services[name],name); return services[name] end
 local task={}
-function task.delay(...) end
+local delayQueue={}
+function task.delay(secs, fn, ...) if type(fn)=="function" then table.insert(delayQueue, {fn=fn, args=table.pack(...)}) end return nil end
+function task.wait() return 0.016 end
+local function pumpDelays(maxSteps)
+    local steps=0
+    while #delayQueue>0 and steps<(maxSteps or 100) do
+        steps+=1
+        local item=table.remove(delayQueue,1)
+        item.fn(table.unpack(item.args,1,item.args.n))
+    end
+    return steps
+end
 function task.defer(fn, ...) fn(...) end
 function task.spawn(fn, ...) fn(...) end
 local warn=function(...) print("WARN",...) end
-local typeof=function(v) if type(v)=="table" and getmetatable(v)==vector then return "Vector2" end; return type(v) end
+local typeof=function(v)
+    if type(v)=="table" then
+        local mt=getmetatable(v)
+        if mt==vector then if rawget(v,"Z")~=nil then return "Vector3" else return "Vector2" end end
+        if mt==dim then return "UDim2" end
+        if mt==color then return "Color3" end
+        if mt==cf then return "CFrame" end
+    end
+    return type(v)
+end
 local root=Instance.new("Folder"); root.Name="RUN_FROM_MONSTERS_UI"; root.Parent=services.ReplicatedStorage
 local modules={}
 local cache={}
+local script=Instance.new("LocalScript")
 local require=function(module)
     local name=module._moduleKey
     assert(name and modules[name],"unknown module "..tostring(name))
-    if cache[name]==nil then cache[name]=modules[name]() end
+    if cache[name]==nil then
+        local prevParent=script.Parent
+        script.Parent=module.Parent
+        local results=table.pack(pcall(modules[name]))
+        script.Parent=prevParent
+        assert(results[1], results[2])
+        cache[name]=results[2]
+    end
     return cache[name]
 end
-local script=Instance.new("LocalScript")
