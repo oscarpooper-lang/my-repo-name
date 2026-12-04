@@ -1,6 +1,7 @@
 bootstrap()
 local bridge = require(root:WaitForChild("GameBridge"))
 local store = require(folder_Core:WaitForChild("UIStore"))
+local feel = require(folder_Core:WaitForChild("GameFeel"))
 local inputCtl = require(folder_Controllers:WaitForChild("InputController"))
 
 -- 1. Legacy Mesh3D icons still assemble from multiple parts.
@@ -15,7 +16,7 @@ end
 
 -- 2. Bootstrap constructed every current-stack GUI and selected preview mode.
 assert(bridge.IsPreview, "expected preview with no live remotes or attributes")
-for _, guiName in ipairs({"RFM_SharedHUD", "RFM_TopbarHUD", "RFM_Modals", "RFM_RunnerHUD", "RFM_RunnerOverlay", "RFM_MonsterHUD", "RFM_SpectatorHUD", "RFM_Loading", "RFM_RoleReveal", "RFM_Results", "RFM_DevPreview", "RFM_DistortionFX"}) do
+for _, guiName in ipairs({"RFM_SharedHUD", "RFM_TopbarHUD", "RFM_Modals", "RFM_RunnerHUD", "RFM_RunnerOverlay", "RFM_MonsterHUD", "RFM_SpectatorHUD", "RFM_Loading", "RFM_RoleReveal", "RFM_Results", "RFM_DevPreview", "RFM_DistortionFX", "RFM_GameFeel"}) do
     assert(playerGui:FindFirstChild(guiName), guiName .. " did not construct")
 end
 
@@ -27,6 +28,7 @@ local claim = bridge.RequestClaimQuest("q_survive")
 assert(claim.Success, "preview quest claim failed: " .. tostring(claim.Message))
 assert(store.Get("CurrencyBalance") == before + 500, "claim reward missing from balance")
 assert(questNotices == 1, "quest subscribers were not notified")
+assert(feel.GetLastPlayed("quest") ~= nil, "quest claim feel did not play")
 questSub:Disconnect()
 assert(not bridge.RequestClaimQuest("q_survive").Success, "duplicate quest claim allowed")
 assert(not bridge.RequestClaimQuest("q_coins").Success, "incomplete quest claimed")
@@ -34,11 +36,13 @@ assert(not bridge.RequestClaimQuest("q_coins").Success, "incomplete quest claime
 -- 4. Purchase lands in the locker, equip sticks, duplicates rejected.
 local bought = bridge.RequestPurchase("trail_neon_cyan")
 assert(bought.Success, "preview purchase failed: " .. tostring(bought.Message))
+assert(feel.GetLastPlayed("purchase") ~= nil, "purchase feel did not play")
 assert(store.Get("CurrencyBalance") == before + 500 - 650, "incorrect preview purchase balance")
 local owns = false
 for _, item in ipairs(store.Get("LockerItems")) do if item.Id == "trail_neon_cyan" then owns = true end end
 assert(owns, "purchase missing from preview locker")
 assert(bridge.RequestEquip("trail_neon_cyan", "RUNNER TRAILS").Success, "preview equip failed")
+assert(feel.GetLastPlayed("equip") ~= nil, "equip feel did not play")
 local equippedName = nil
 for _, item in ipairs(store.Get("LockerItems")) do if item.Category == "RUNNER TRAILS" and item.Equipped then equippedName = item.Id end end
 assert(equippedName == "trail_neon_cyan", "equip did not stick")
@@ -56,6 +60,8 @@ assert(claw().Ready == true, "cooldown did not tick down")
 abSub:Disconnect()
 bridge.RequestAbility("MODE")
 assert(store.Get("BeamMode") == "FLAMES", "beam mode did not cycle")
+store.EmitEvent("DamageTaken", { Amount = 25 })
+assert(feel.GetLastPlayed("damage") ~= nil, "damage feel did not play")
 bridge.MockFireBeam()
 assert(store.Get("BeamState") == "CHARGING", "beam did not start charging")
 for _ = 1, 200 do if store.Get("BeamState") == "READY" then break end; pumpDelays(1) end
@@ -103,6 +109,16 @@ for _, d in ipairs(toast:GetDescendants()) do if d:IsA("TextLabel") then toastTe
 assert(toastText == "+5 TOKYO COIN!", "toast text wrong: " .. tostring(toastText))
 for _ = 1, 200 do if not toast.Visible then break end; pumpDelays(1) end
 assert(not toast.Visible, "coin toast did not auto-hide")
+assert(feel.GetLastPlayed("coin") ~= nil, "coin feel did not play")
+store.EmitEvent("KillFeed", { Killer = "GODZILLA", Victim = "Shibuya Tower", Kind = "CITY" })
+store.EmitEvent("KillFeed", { Killer = "GODZILLA", Victim = "Runner_7", Kind = "KO" })
+local feed = hud:FindFirstChild("KillFeed", true)
+assert(feed, "killfeed missing")
+local function feedCount() local n = 0; for _, c in ipairs(feed:GetChildren()) do if c.Name == "KillFeedEntry" then n += 1 end end; return n end
+assert(feedCount() == 2, "killfeed entries missing")
+assert(feel.GetLastPlayed("kill") ~= nil, "kill feel did not play")
+for _ = 1, 200 do if feedCount() == 0 then break end; pumpDelays(1) end
+assert(feedCount() == 0, "killfeed entries did not expire")
 
 -- 8. Key remap round-trip on the new input controller.
 assert(inputCtl.Set("DASH", "F"), "valid remap rejected")
@@ -129,12 +145,15 @@ assert(store.Get("RunnerCoins") == 1, "coin mock failed")
 bridge.MockTakeDamage()
 store.Patch({ PlayerRole = "MONSTER" })
 assert(playerGui:FindFirstChild("RFM_MonsterHUD").Enabled, "monster HUD did not enable")
+store.Set("MonsterRampage", 1)
+assert(feel.GetLastPlayed("roar") ~= nil, "rampage roar did not play")
 store.Patch({ PlayerRole = "SPECTATOR" })
 assert(playerGui:FindFirstChild("RFM_SpectatorHUD").Enabled, "spectator HUD did not enable")
 store.Set("RoundPhase", "DEPLOYING")
 assert(playerGui:FindFirstChild("RFM_Loading").Enabled, "loading did not show")
 store.Patch({ PlayerRole = "RUNNER", RoundPhase = "ENDED", RoundResults = { Winner = "RUNNERS", Reason = "smoke", XPEarned = 300, CoinsEarned = 90 } })
 assert(playerGui:FindFirstChild("RFM_Results").Enabled, "results did not show")
+assert(feel.GetLastPlayed("phase_end") ~= nil, "round-end feel did not play")
 
 -- 10. Drain delay chains (requeue countdown must finish), pump frames
 -- (springs, distortion, bursts, shake) then verify clean teardown.
@@ -150,4 +169,4 @@ for _, guiName in ipairs({"RFM_SharedHUD", "RFM_TopbarHUD", "RFM_Modals", "RFM_R
 end
 assert(services.RunService.Heartbeat:Count() == 0, "heartbeat connection leaked on teardown")
 assert(services.RunService.RenderStepped:Count() == 0, "render connection leaked on teardown")
-print("PASS: multi-part icons, bootstrap construction, mock quest/purchase/equip/cooldown/beam flows, dock navigation, settings toggles, coin toast, key remapping, phase wiring, requeue countdown and clean teardown in a minimal stand-in")
+print("PASS: multi-part icons, bootstrap construction, mock quest/purchase/equip/cooldown/beam flows, dock navigation, settings toggles, coin toast, killfeed, feel-director reactions, key remapping, phase wiring, requeue countdown and clean teardown in a minimal stand-in")

@@ -50,7 +50,7 @@ python3 tests/run_ui_smoke.py /path/to/luau
 python3 tests/run_ui_smoke.py /path/to/luau --touch
 ```
 
-The quality gates need only Python (strict headers, API surface, teardown coverage across all 47 modules). The other runners need a Luau CLI (`luau` or `luau-analyze`); the UI smoke suite assembles every module into one file, so it also catches cross-module require/shape mistakes.
+The quality gates need only Python (strict headers, API surface, teardown coverage across all 48 modules). The other runners need a Luau CLI (`luau` or `luau-analyze`); the UI smoke suite assembles every module into one file, so it also catches cross-module require/shape mistakes.
 
 To reproduce the Roblox-aware static analysis with luau-lsp 1.70.1 and a separately downloaded Roblox `globalTypes.None.d.luau` definitions file:
 

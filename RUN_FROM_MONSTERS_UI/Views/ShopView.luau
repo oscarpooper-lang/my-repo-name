@@ -10,6 +10,7 @@ local UITheme = require(Core:WaitForChild("UITheme"))
 local UIStore = require(Core:WaitForChild("UIStore"))
 local IconRegistry = require(Core:WaitForChild("IconRegistry"))
 local UIKit = require(Core:WaitForChild("UIKit"))
+local SurfaceFX = require(Core:WaitForChild("SurfaceFX"))
 local Trove = require(Core:WaitForChild("Trove"))
 local GameBridge = require(Root:WaitForChild("GameBridge"))
 local Marketplace = require(Root:WaitForChild("Controllers"):WaitForChild("MarketplaceController"))
@@ -181,6 +182,10 @@ function ShopView.New(modalParent: Instance)
 					Size = UDim2.new(1, -12, 0, 20),
 					Parent = card,
 				})
+
+				-- Tactile glass + hover tilt: cards read as physical objects.
+				SurfaceFX.ApplyTactileMaterial(card, { Accent = rarCol, Brackets = false, Conduit = false })
+				cardTrove:Add(SurfaceFX.AttachTilt3D(card, { MaxRotationDeg = 6, Accent = rarCol }))
 
 				cardTrove:Connect(card.Activated, function()
 					selectedItem = item

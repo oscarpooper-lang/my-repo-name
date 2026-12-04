@@ -77,12 +77,12 @@ for pyf in sorted((root / "tests").glob("*.py")):
     except py_compile.PyCompileError as exc:
         errors.append(f"[PY-TEST] {pyf.name}: {exc}")
 
-# Gate 7: AAA Perspective, Distortion & Tactile Surface modules present & wired
-for mod in ("Core/PerspectiveRig.luau", "Core/DistortionFX.luau", "Core/SurfaceFX.luau"):
+# Gate 7: AAA Perspective, Distortion, Tactile Surface & Feel Director modules present & wired
+for mod in ("Core/PerspectiveRig.luau", "Core/DistortionFX.luau", "Core/SurfaceFX.luau", "Core/GameFeel.luau"):
     if not (root / mod).exists():
         errors.append(f"[AAA] Missing required engine module: {mod}")
 boot_txt = (root / "ClientBootstrap.client.luau").read_text(encoding="utf-8")
-for sym in ("PerspectiveRig.Init()", "DistortionFX.Init(", "PerspectiveRig.Destroy()", "DistortionFX.Destroy()"):
+for sym in ("PerspectiveRig.Init()", "DistortionFX.Init(", "GameFeel.Init(", "PerspectiveRig.Destroy()", "DistortionFX.Destroy()", "GameFeel.Destroy()"):
     if sym not in boot_txt:
         errors.append(f"[AAA] ClientBootstrap missing lifecycle call: {sym}")
 

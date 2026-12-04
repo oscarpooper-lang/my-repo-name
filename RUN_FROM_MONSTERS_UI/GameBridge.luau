@@ -35,6 +35,15 @@ local function cloneList(list: { any }): { any }
 	return out
 end
 
+-- Emit a feel event when an action result reports success, uniformly across
+-- injected handlers, live remotes and preview simulation.
+local function emitIfSuccess(eventName: string, payload: { [string]: any }, res: any): any
+	if type(res) == "table" and res.Success then
+		UIStore.EmitEvent(eventName, payload)
+	end
+	return res
+end
+
 --// =========================================================================
 --// 1. WIRING CONFIGURATION — EDIT ONLY THIS TABLE TO MATCH YOUR GAME!
 --// =========================================================================
@@ -503,13 +512,15 @@ end
 
 function GameBridge.RequestPurchase(itemId: string): { Success: boolean, Message: string? }
 	if _actionHandlers.Purchase then
-		return _actionHandlers.Purchase(itemId)
+		return emitIfSuccess("PurchaseMade", { ItemId = itemId }, _actionHandlers.Purchase(itemId))
 	end
 	if not GameBridge.IsPreview then
 		local rem = _remotes.PurchaseItem
 		if rem and rem:IsA("RemoteFunction") then
 			local ok, res = pcall(function() return (rem :: RemoteFunction):InvokeServer(itemId) end)
-			if ok and type(res) == "table" then return res end
+			if ok and type(res) == "table" then
+				return emitIfSuccess("PurchaseMade", { ItemId = itemId }, res)
+			end
 		end
 		return { Success = false, Message = "Shop service unavailable." }
 	end
@@ -527,7 +538,7 @@ function GameBridge.RequestPurchase(itemId: string): { Success: boolean, Message
 			local nextLocker = cloneList(locker)
 			table.insert(nextLocker, { Id = item.Id, Name = item.Name, Category = item.Category, Icon = item.Icon, Equipped = false })
 			UIStore.Set("LockerItems", nextLocker)
-			return { Success = true, Message = "Purchased (Preview)!" }
+			return emitIfSuccess("PurchaseMade", { ItemId = itemId, Price = item.Price }, { Success = true, Message = "Purchased (Preview)!" })
 		end
 	end
 	return { Success = false, Message = "Item not found." }
@@ -535,13 +546,15 @@ end
 
 function GameBridge.RequestEquip(itemId: string, category: string): { Success: boolean, Message: string? }
 	if _actionHandlers.Equip then
-		return _actionHandlers.Equip(itemId, category)
+		return emitIfSuccess("ItemEquipped", { ItemId = itemId, Category = category }, _actionHandlers.Equip(itemId, category))
 	end
 	if not GameBridge.IsPreview then
 		local rem = _remotes.EquipItem
 		if rem and rem:IsA("RemoteFunction") then
 			local ok, res = pcall(function() return (rem :: RemoteFunction):InvokeServer(itemId, category) end)
-			if ok and type(res) == "table" then return res end
+			if ok and type(res) == "table" then
+				return emitIfSuccess("ItemEquipped", { ItemId = itemId, Category = category }, res)
+			end
 		end
 		return { Success = false, Message = "Equip service unavailable." }
 	end
@@ -553,18 +566,20 @@ function GameBridge.RequestEquip(itemId: string, category: string): { Success: b
 		end
 	end
 	UIStore.Set("LockerItems", nextLocker)
-	return { Success = true, Message = "Equipped (Preview)." }
+	return emitIfSuccess("ItemEquipped", { ItemId = itemId, Category = category }, { Success = true, Message = "Equipped (Preview)." })
 end
 
 function GameBridge.RequestClaimQuest(questId: string): { Success: boolean, Message: string? }
 	if _actionHandlers.ClaimQuest then
-		return _actionHandlers.ClaimQuest(questId)
+		return emitIfSuccess("QuestClaimed", { QuestId = questId }, _actionHandlers.ClaimQuest(questId))
 	end
 	if not GameBridge.IsPreview then
 		local rem = _remotes.ClaimQuest
 		if rem and rem:IsA("RemoteFunction") then
 			local ok, res = pcall(function() return (rem :: RemoteFunction):InvokeServer(questId) end)
-			if ok and type(res) == "table" then return res end
+			if ok and type(res) == "table" then
+				return emitIfSuccess("QuestClaimed", { QuestId = questId }, res)
+			end
 		end
 		return { Success = false, Message = "Quest service unavailable." }
 	end
@@ -580,7 +595,7 @@ function GameBridge.RequestClaimQuest(questId: string): { Success: boolean, Mess
 				CurrencyBalance = (UIStore.Get("CurrencyBalance") or 0) + (q.Reward or 0),
 				Quests = nextQuests,
 			})
-			return { Success = true, Message = "+" .. tostring(q.Reward) .. " Coins!" }
+			return emitIfSuccess("QuestClaimed", { QuestId = questId, Reward = q.Reward }, { Success = true, Message = "+" .. tostring(q.Reward) .. " Coins!" })
 		end
 	end
 	return { Success = false, Message = "Quest not found." }

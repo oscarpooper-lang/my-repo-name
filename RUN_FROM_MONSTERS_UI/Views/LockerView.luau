@@ -5,6 +5,7 @@ local UITheme = require(Core:WaitForChild("UITheme"))
 local UIStore = require(Core:WaitForChild("UIStore"))
 local IconRegistry = require(Core:WaitForChild("IconRegistry"))
 local UIKit = require(Core:WaitForChild("UIKit"))
+local SurfaceFX = require(Core:WaitForChild("SurfaceFX"))
 local Trove = require(Core:WaitForChild("Trove"))
 local GameBridge = require(Root:WaitForChild("GameBridge"))
 
@@ -81,6 +82,11 @@ function LockerView.New(modalParent: Instance)
 			})
 			btn:SetDisabled(item.Equipped == true)
 			rowTrove:Add(btn)
+
+			-- Tactile glass + whisper tilt: rows read as physical objects.
+			local rowAccent = if item.Equipped then UITheme.Colors.SuccessGreen else UITheme.Colors.Purple
+			SurfaceFX.ApplyTactileMaterial(row, { Accent = rowAccent, Brackets = false, Conduit = false })
+			rowTrove:Add(SurfaceFX.AttachTilt3D(row, { MaxRotationDeg = 2, Accent = rowAccent }))
 		end
 	end
 

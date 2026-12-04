@@ -4,6 +4,7 @@ local Core = Root:WaitForChild("Core")
 local UITheme = require(Core:WaitForChild("UITheme"))
 local UIStore = require(Core:WaitForChild("UIStore"))
 local UIKit = require(Core:WaitForChild("UIKit"))
+local SurfaceFX = require(Core:WaitForChild("SurfaceFX"))
 local Trove = require(Core:WaitForChild("Trove"))
 local GameBridge = require(Root:WaitForChild("GameBridge"))
 
@@ -80,6 +81,8 @@ function LobbyDataView.New(modalParent: Instance, kind: "QUESTS" | "LEADERBOARD"
 				})
 				btn:SetDisabled(q.Claimed or not done)
 				rowTrove:Add(btn)
+				SurfaceFX.ApplyTactileMaterial(row, { Accent = UITheme.Colors.Gold, Brackets = false, Conduit = false })
+				rowTrove:Add(SurfaceFX.AttachTilt3D(row, { MaxRotationDeg = 2, Accent = UITheme.Colors.Gold }))
 			end
 		else
 			local entries = UIStore.Get("Leaderboard") or {}
@@ -114,6 +117,8 @@ function LobbyDataView.New(modalParent: Instance, kind: "QUESTS" | "LEADERBOARD"
 					Size = UDim2.fromOffset(114, 48),
 					Parent = row,
 				})
+				SurfaceFX.ApplyTactileMaterial(row, { Accent = col, Brackets = false, Conduit = false })
+				rowTrove:Add(SurfaceFX.AttachTilt3D(row, { MaxRotationDeg = 2, Accent = col }))
 			end
 		end
 	end
