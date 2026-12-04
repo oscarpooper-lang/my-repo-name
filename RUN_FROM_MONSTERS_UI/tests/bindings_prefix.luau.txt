@@ -1,0 +1,20 @@
+-- Small input-binding stand-in; it does not emulate Roblox input events.
+local state = {}
+local network = {}
+function network.Get(key) return state[key] end
+function network.SetLocal(key, value) state[key] = value end
+local player = {attributes={}}
+function player:SetAttribute(key, value) self.attributes[key] = value end
+function player:GetAttribute(key) return self.attributes[key] end
+local root = {}
+function root:WaitForChild(name) return name end
+local storage = {}
+function storage:WaitForChild(name) return root end
+local game = {}
+function game:GetService(name)
+    if name == "ReplicatedStorage" then return storage end
+    if name == "Players" then return {LocalPlayer=player} end
+end
+local require = function(name) return network end
+local Enum = {UserInputType = {MouseButton1 = "M1", MouseButton2 = "M2", Keyboard = "Keyboard"}}
+local function loadBindings()

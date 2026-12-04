@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""
+RUN FROM MONSTERS UI — Static & Structural Quality Gates
+Runs in pure Python (no external binaries required) and verifies:
+  1. --!strict at line 1 of every .luau file
+  2. Single-source-of-truth discipline (root UITheme & UIAnimator are thin shims only)
+  3. Zero direct requires of deprecated root UITheme / UIAnimator from Core/Components/Controllers/Views/Mesh3D
+  4. Balanced Luau brackets/parentheses across all .luau files
+  5. Every View implements Destroy teardown
+  6. All Python test runners compile cleanly
+"""
+import pathlib
+import py_compile
+import re
+import sys
+
+root = pathlib.Path(__file__).resolve().parents[1]
+errors = []
+
+luau_files = sorted(p for p in root.rglob("*.luau") if "tests" not in p.parts)
+assert luau_files, "No .luau files found"
+
+# Gate 1: --!strict on line 1
+for f in luau_files:
+    lines = f.read_text(encoding="utf-8").splitlines()
+    if not lines or lines[0].strip() != "--!strict":
+        errors.append(f"[STRICT] {f.relative_to(root)} missing '--!strict' on line 1")
+
+# Gate 2: Root UITheme & UIAnimator must be thin shims (< 350 bytes) delegating to Core/
+for shim_name in ("UITheme.luau", "UIAnimator.luau"):
+    shim = root / shim_name
+    txt = shim.read_text(encoding="utf-8")
+    if len(txt) > 350 or 'WaitForChild("Core")' not in txt:
+        errors.append(f"[SHIM] {shim_name} is not a thin shim delegating to Core/")
+
+# Gate 3: No module in Core/, Components/, Controllers/, Views/, Mesh3D/ should require Root UITheme/UIAnimator
+for folder in ("Core", "Components", "Controllers", "Views", "Mesh3D"):
+    for f in sorted((root / folder).glob("*.luau")):
+        txt = f.read_text(encoding="utf-8")
+        if re.search(r'Root:WaitForChild\(["\'](UITheme|UIAnimator)["\']\)', txt):
+            errors.append(f"[SPLIT-BRAIN] {f.relative_to(root)} still requires root UITheme/UIAnimator")
+
+# Gate 4: Balanced (), [], {} using a single-pass comment/string lexer
+TOKEN_RE = re.compile(
+    r'--\[\[.*?\]\]|--[^\n]*|"(?:\\.|[^"\\])*"|' + r"'(?:\\.|[^'\\])*'",
+    re.S,
+)
+
+def strip_luau_comments_and_strings(src: str) -> str:
+    return TOKEN_RE.sub(lambda m: '""' if m.group(0)[0] in '"\'' else '', src)
+
+pairs = {")": "(", "]": "[", "}": "{"}
+for f in luau_files:
+    cleaned = strip_luau_comments_and_strings(f.read_text(encoding="utf-8"))
+    stack = []
+    for ch in cleaned:
+        if ch in "([{":
+            stack.append(ch)
+        elif ch in ")]}":
+            if not stack or stack[-1] != pairs[ch]:
+                errors.append(f"[SYNTAX] Unmatched '{ch}' in {f.relative_to(root)}")
+                break
+            stack.pop()
+    if stack:
+        errors.append(f"[SYNTAX] Unclosed {stack[-1]!r} in {f.relative_to(root)}")
+
+# Gate 5: Every View exposes Destroy cleanup
+for f in sorted((root / "Views").glob("*.luau")):
+    txt = f.read_text(encoding="utf-8")
+    if "Destroy" not in txt:
+        errors.append(f"[LIFECYCLE] {f.relative_to(root)} missing Destroy teardown")
+
+# Gate 6: All Python test scripts compile cleanly
+for pyf in sorted((root / "tests").glob("*.py")):
+    try:
+        py_compile.compile(str(pyf), doraise=True)
+    except py_compile.PyCompileError as exc:
+        errors.append(f"[PY-TEST] {pyf.name}: {exc}")
+
+# Gate 7: AAA Perspective, Distortion & Tactile Surface modules present & wired
+for mod in ("Core/PerspectiveRig.luau", "Core/DistortionFX.luau", "Core/SurfaceFX.luau"):
+    if not (root / mod).exists():
+        errors.append(f"[AAA] Missing required engine module: {mod}")
+boot_txt = (root / "ClientBootstrap.client.luau").read_text(encoding="utf-8")
+for sym in ("PerspectiveRig.Init()", "DistortionFX.Init(", "PerspectiveRig.Destroy()", "DistortionFX.Destroy()"):
+    if sym not in boot_txt:
+        errors.append(f"[AAA] ClientBootstrap missing lifecycle call: {sym}")
+
+# Gate 8: AAA Precision & Studio-Safety checks
+rig_txt = (root / "Core/PerspectiveRig.luau").read_text(encoding="utf-8")
+if "fromEulerAnglesYXZ" not in rig_txt or 'GetPropertyChangedSignal("CurrentCamera")' not in rig_txt:
+    errors.append("[AAA-RIG] PerspectiveRig missing YXZ Euler or CurrentCamera swap safety")
+sfx_txt = (root / "Core/SurfaceFX.luau").read_text(encoding="utf-8")
+if "GetGuiInset" not in sfx_txt:
+    errors.append("[AAA-SURFACE] SurfaceFX missing GuiService:GetGuiInset() cursor correction")
+dfx_txt = (root / "Core/DistortionFX.luau").read_text(encoding="utf-8")
+if "Active = false" not in dfx_txt or "_modalDofCount" not in dfx_txt:
+    errors.append("[AAA-FX] DistortionFX missing non-blocking Active=false or ref-counted DOF")
+
+if errors:
+    print("QUALITY GATES FAILED:")
+    for e in errors:
+        print("  -", e)
+    sys.exit(1)
+
+print(f"PASS: All 8 quality gates passed across {len(luau_files)} --!strict Luau modules.")

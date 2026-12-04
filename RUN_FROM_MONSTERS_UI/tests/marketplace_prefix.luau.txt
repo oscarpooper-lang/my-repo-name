@@ -1,0 +1,19 @@
+-- Marketplace client stand-in, never contacts Roblox.
+local calls = {}
+local market = {}
+function market:PromptGamePassPurchase(player, id) table.insert(calls, {"GamePass", id}) end
+function market:PromptProductPurchase(player, id) table.insert(calls, {"DeveloperProduct", id}) end
+local network = {IsPreview = true}
+local player = {}
+local storageRoot = {}
+function storageRoot:WaitForChild(name) return name end
+local storage = {}
+function storage:WaitForChild(name) return storageRoot end
+local game = {}
+function game:GetService(name)
+    if name == "MarketplaceService" then return market end
+    if name == "Players" then return {LocalPlayer=player} end
+    if name == "ReplicatedStorage" then return storage end
+end
+local require = function() return network end
+local function loadMarketplace()

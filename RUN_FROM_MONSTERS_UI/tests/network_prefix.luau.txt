@@ -1,0 +1,48 @@
+-- Minimal deterministic stand-in for network logic tests only, not the Roblox engine.
+local clockSignal = { callbacks = {} }
+function clockSignal:Connect(fn)
+    local slot = {fn = fn, connected = true}
+    table.insert(self.callbacks, slot)
+    return {Disconnect = function() slot.connected = false end}
+end
+function clockSignal:tick(dt)
+    for _, slot in ipairs(self.callbacks) do if slot.connected then slot.fn(dt) end end
+end
+local sent = 0
+local partialRemote = {Name = "PunchRemote"}
+function partialRemote:IsA(name) return name == "RemoteEvent" end
+function partialRemote:FireServer(...) sent += 1 end
+local storage = {}
+function storage:FindFirstChild(name, recursive) if name == "PunchRemote" then return partialRemote end return nil end
+local player = {}
+function player:FindFirstChildOfClass(name) return nil end
+function player:FindFirstChild(name) return nil end
+local players = {LocalPlayer = player}
+local runService = {Heartbeat = clockSignal}
+local services = {Players=players, ReplicatedStorage=storage, RunService=runService}
+local game = {}
+function game:GetService(name) return services[name] end
+local workspace = {}
+function workspace:GetServerTimeNow() return 100 end
+local task = {}
+function task.delay(seconds, fn) end
+local Instance = {}
+function Instance.new(className)
+    assert(className == "BindableEvent", className)
+    local signal = {callbacks = {}}
+    function signal:Connect(fn)
+        local slot = {fn = fn, connected = true}
+        table.insert(self.callbacks, slot)
+        return {Disconnect = function() slot.connected = false end}
+    end
+    local event = {Event = signal}
+    function event:Fire(...)
+        for _, slot in ipairs(table.clone(signal.callbacks)) do if slot.connected then slot.fn(...) end end
+    end
+    function event:Destroy()
+        for _, slot in ipairs(signal.callbacks) do slot.connected = false end
+    end
+    return event
+end
+local warn = function(...) print(...) end
+local function loadNetwork()

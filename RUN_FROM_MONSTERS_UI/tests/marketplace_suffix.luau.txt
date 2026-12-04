@@ -1,0 +1,12 @@
+end
+local marketController = loadMarketplace()
+assert(not marketController.Prompt("GamePass", 42))
+assert(#calls == 0, "preview should not open real prompts")
+network.IsPreview = false
+assert(not marketController.Prompt("GamePass", 0))
+assert(not marketController.Prompt("GamePass", 1.5))
+assert(not marketController.Prompt("BadType", 5))
+assert(marketController.Prompt("GamePass", 42))
+assert(marketController.Prompt("DeveloperProduct", 100))
+assert(#calls == 2 and calls[1][1] == "GamePass" and calls[2][2] == 100)
+print("PASS: marketplace preview isolation, input validation and prompt dispatch")

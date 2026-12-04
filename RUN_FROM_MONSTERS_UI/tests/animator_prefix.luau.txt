@@ -1,0 +1,20 @@
+-- Scheduler stand-in only; does not emulate Roblox UI rendering or TweenService.
+local heartbeat = {slots = {}}
+function heartbeat:Connect(fn)
+    local slot = {fn=fn, connected=true}
+    table.insert(self.slots, slot)
+    return {Disconnect=function() slot.connected=false end}
+end
+function heartbeat:tick(dt)
+    for _, slot in ipairs(self.slots) do if slot.connected then slot.fn(dt) end end
+end
+function heartbeat:liveCount()
+    local n = 0
+    for _, slot in ipairs(self.slots) do if slot.connected then n += 1 end end
+    return n
+end
+local runService = {Heartbeat=heartbeat, RenderStepped=heartbeat}
+local game = {}
+function game:GetService(name) if name == "RunService" then return runService end return {} end
+local warn = function(...) error("unexpected scheduler error") end
+local function loadAnimator()

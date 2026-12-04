@@ -1,0 +1,95 @@
+bootstrap()
+local forge = require(root:WaitForChild("Mesh3DForge"))
+for _, name in ipairs({"Gear", "Coin", "Crown", "Runner", "Monster", "Lightning", "Skull", "Cart", "Claw", "Tail", "Beam", "Pose", "Player", "Trophy", "Heart", "Shield", "Star", "Lock", "Check", "Cross", "Arrow", "Eye", "Fist", "Bolt", "Gem", "Kaiju", "Trail", "Emote"}) do
+    local icon = forge.MakeIcon(name)
+    local partCount = 0
+    for _, child in ipairs(icon.Model:GetChildren()) do if child:IsA("BasePart") then partCount += 1 end end
+    assert(partCount > 1, name .. " must be assembled from multiple parts")
+    icon:Destroy()
+end
+local gui=playerGui:FindFirstChild("RUN_FROM_MONSTERS_HUD")
+assert(gui, "shared HUD did not construct")
+assert(playerGui:FindFirstChild("Preview_StateSwitcher"), "preview switcher missing")
+local network=require(root:WaitForChild("UINetwork"))
+assert(network.IsPreview)
+local function findButtonWithText(container, text)
+    for _, object in ipairs(container:GetDescendants()) do
+        if object:IsA("TextButton") then
+            for _, child in ipairs(object:GetChildren()) do
+                if child:IsA("TextLabel") and child.Text==text then return object end
+            end
+        end
+    end
+    error("button not found: " .. text)
+end
+local modalGui=playerGui:FindFirstChild("RUN_FROM_MONSTERS_MODALS")
+local dock=gui:FindFirstChild("Dock_Lobby")
+dock:FindFirstChild("Dock_Quests").Activated:Fire()
+local quests=modalGui:FindFirstChild("Modal_QUESTS")
+assert(quests.Visible, "quest modal did not open")
+local before=network.Get("CurrencyBalance")
+findButtonWithText(quests, "CLAIM").Activated:Fire()
+assert(network.Get("CurrencyBalance") == before + 150, "preview quest claim did not update mock balance")
+dock:FindFirstChild("Dock_Shop").Activated:Fire()
+local shop=modalGui:FindFirstChild("Modal_Shop")
+assert(shop.Visible, "shop did not open")
+local tab=shop:FindFirstChild("Shop_Tab_RUNNER_TRAILS", true)
+assert(tab, "trail tab missing")
+tab.Activated:Fire()
+local select=shop:FindFirstChild("Shop_Select_trail_neon", true)
+assert(select, "preview item not in grid")
+select.Activated:Fire()
+shop:FindFirstChild("Shop_Buy", true).Activated:Fire()
+local confirm=modalGui:FindFirstChild("Modal_PurchaseConfirm")
+assert(confirm.Visible, "purchase confirmation did not open")
+confirm:FindFirstChild("Shop_ConfirmPurchase", true).Activated:Fire()
+local owns=false
+for _, item in ipairs(network.Get("LockerItems")) do if item.Id == "trail_neon" then owns=true end end
+assert(owns, "mock purchase was not added to preview locker")
+assert(network.Get("CurrencyBalance") == before + 150 - 800, "incorrect preview purchase balance")
+dock:FindFirstChild("Dock_Settings").Activated:Fire()
+local settings=modalGui:FindFirstChild("Modal_Settings")
+assert(settings.Visible, "settings modal did not open")
+local slider=settings:FindFirstChild("Setting_MasterVolume", true)
+local track=slider:FindFirstChild("Slider_Track")
+track.AbsoluteSize=Vector2.new(100,10)
+track.AbsolutePosition=Vector2.new(0,0)
+track.InputBegan:Fire({UserInputType=Enum.UserInputType.MouseButton1, Position=Vector2.new(70,0)})
+assert(math.abs(network.Get("Settings").MasterVolume - 0.7) < 0.001, "volume slider did not update")
+assert(math.abs(musicGroup.Volume - 0.42) < 0.001, "music group was not updated")
+services.UserInputService.InputEnded:Fire({UserInputType=Enum.UserInputType.MouseButton1})
+findButtonWithText(settings, "GRAPHICS").Activated:Fire()
+settings:FindFirstChild("Setting_LowDebrisMode", true).Activated:Fire()
+assert(network.Get("Settings").LowDebrisMode == true, "graphics toggle did not update")
+findButtonWithText(settings, "CONTROLS").Activated:Fire()
+local bindButton=settings:FindFirstChild("Setting_Bind_TAIL", true)
+assert(bindButton, "binding button missing")
+bindButton.Activated:Fire()
+assert(network.Get("CapturingKeybind") == true)
+services.UserInputService.InputBegan:Fire({UserInputType=Enum.UserInputType.Keyboard,KeyCode={Name="F"}}, false)
+assert(network.Get("InputBindings").TAIL == "F")
+assert(network.Get("CapturingKeybind") == false)
+network.MockSetRole("RUNNER"); network.MockSetPhase("ACTIVE", 30)
+local runnerGui = playerGui:FindFirstChild("RUN_FROM_MONSTERS_RUNNER")
+assert(runnerGui.Enabled)
+if testTouch then
+    local controls = runnerGui:FindFirstChild("Runner_TouchControls")
+    assert(controls, "touch controls missing")
+    local dash = nil
+    for _, child in ipairs(controls:GetChildren()) do
+        if child:IsA("TextButton") and child.Text == "DASH" then dash = child end
+    end
+    assert(dash, "touch dash button missing")
+    dash.MouseButton1Down:Fire()
+    assert(network.Get("MovementState") == "DODGE", "preview touch dash did not update")
+end
+network.MockSetRole("MONSTER")
+assert(playerGui:FindFirstChild("RUN_FROM_MONSTERS_MONSTER").Enabled)
+network.MockEndRound("RUNNER")
+assert(playerGui:FindFirstChild("Results_GUI").Enabled)
+script:Destroy()
+assert(not playerGui:FindFirstChild("RUN_FROM_MONSTERS_HUD"), "HUD not destroyed")
+assert(not playerGui:FindFirstChild("Preview_StateSwitcher"), "preview GUI not destroyed")
+assert(services.RunService.Heartbeat:Count() == 0, "heartbeat connection leaked on teardown")
+assert(services.RunService.RenderStepped:Count() == 0, "render connection leaked on teardown")
+print("PASS: multi-part icons, bootstrap construction, mock quest and purchase flows, settings, key remapping and preview phase wiring in a minimal stand-in")
