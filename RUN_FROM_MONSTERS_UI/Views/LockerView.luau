@@ -13,7 +13,7 @@ local LockerView = {}
 
 function LockerView.New(modalParent: Instance)
 	local trove = Trove.New()
-	local modal = UIKit.ArcadeModal({ HeaderTop = Color3.fromHex('#0284C7'), HeaderBottom = Color3.fromHex('#1E1B4B'), 
+	local modal = UIKit.ArcadeModal({ HeaderTop = UITheme.Chrome.Stroke, HeaderBottom = Color3.fromHex('#1E1B4B'), 
 		Name = "Modal_Locker",
 		Title = "LOCKER // OWNED LOADOUT",
 		Icon = "Locker",

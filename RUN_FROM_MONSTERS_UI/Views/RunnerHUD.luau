@@ -98,12 +98,12 @@ function RunnerHUD.New(playerGui: Instance)
 		BackgroundTransparency = 0.28,
 		BorderSizePixel = 0,
 		Parent = safe,
-	}, { UIKit.Corner(12), UIKit.InkStroke(2.5, UITheme.Tokens.Runner.Accent), UIKit.Padding(8, 10, 8, 10) })
+	}, { UIKit.Corner(8), UIKit.InkStroke(2.5, UITheme.Tokens.Runner.Accent), UIKit.Padding(8, 10, 8, 10) })
 	SurfaceFX.ApplyTactileMaterial(cluster, {
 		Accent = UITheme.Tokens.Runner.Accent,
-		Scanlines = true,
+		Scanlines = false,
 		Brackets = true,
-		Conduit = true,
+		Conduit = false,
 		BracketLength = 10,
 	})
 	SafeZone.AttachAdaptiveScale(cluster, 0.74, 1.2)
@@ -135,9 +135,8 @@ function RunnerHUD.New(playerGui: Instance)
 		Size = UDim2.fromOffset(118, 24),
 		BackgroundColor3 = UITheme.Tokens.Runner.Accent,
 		BorderSizePixel = 0,
-		Rotation = -2,
 		Parent = cluster,
-	}, { UIKit.Corner(8), UIKit.InkStroke(2.5) })
+	}, { UIKit.Corner(4), UIKit.InkStroke(2.5) })
 	local stateLbl = UIKit.StrokedLabel({ Text = "IDLE", TextSize = 12, Size = UDim2.fromScale(1, 1), Parent = stateTag })
 
 	UIKit.StrokedLabel({

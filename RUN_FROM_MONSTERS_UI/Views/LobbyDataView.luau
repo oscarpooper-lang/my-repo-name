@@ -13,7 +13,7 @@ local LobbyDataView = {}
 function LobbyDataView.New(modalParent: Instance, kind: "QUESTS" | "LEADERBOARD")
 	local trove = Trove.New()
 	local isQuests = kind == "QUESTS"
-	local modal = UIKit.ArcadeModal({ HeaderTop = Color3.fromHex('#0284C7'), HeaderBottom = Color3.fromHex('#1E1B4B'), 
+	local modal = UIKit.ArcadeModal({ HeaderTop = UITheme.Chrome.Stroke, HeaderBottom = Color3.fromHex('#1E1B4B'), 
 		Name = "Modal_" .. kind,
 		Title = if isQuests then "DAILY QUESTS" else "GLOBAL LEADERBOARD",
 		Icon = if isQuests then "Quests" else "Leaderboard",

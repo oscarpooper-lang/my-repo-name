@@ -6,6 +6,10 @@
 
 All `.luau` application files start with `--!strict`. They passed a standalone Luau syntax check and Roblox-aware static analysis using luau-lsp 1.70.1 and downloaded Roblox API definitions. This is not a Roblox Studio play test; no Roblox session or user-supplied rendering stand-in was available to execute the UI.
 
+## Art direction
+
+Horror-chrome style: near-black panels, thin signal-red strokes, gold active states, condensed Oswald display type, slanted tab silhouettes, and chamfered plates with red corner notches. Shared tokens live in `UITheme.Chrome`; the lobby tab bar, title strip, and modal frames are built from `UIKit.SlantedTab`, `UIKit.BannerStrip`, `UIKit.ChamferPanel`, and `UIKit.ArcadeModal`. In-round role identities are unchanged (Runner slate-cyan, Monster crimson-obsidian) so teams stay readable at a glance. The slanted/angled shapes are composited from opaque same-color pieces (no background cutouts), so they render cleanly over the live 3D viewport.
+
 ## Installation
 
 1. Create `ReplicatedStorage/RUN_FROM_MONSTERS_UI`. Insert each of `UITheme`, `Mesh3DForge`, `UINetwork`, and `UIAnimator` from the root files as a ModuleScript (without the `.luau` extension).

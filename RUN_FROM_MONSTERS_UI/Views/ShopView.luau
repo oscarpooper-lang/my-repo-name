@@ -20,7 +20,7 @@ local TABS = { "MONSTERS", "RUNNER TRAILS", "DODGE FX", "PUNCH VFX", "EMOTES", "
 
 function ShopView.New(modalParent: Instance)
 	local trove = Trove.New()
-	local modal = UIKit.ArcadeModal({ HeaderTop = Color3.fromHex('#0284C7'), HeaderBottom = Color3.fromHex('#1E1B4B'), 
+	local modal = UIKit.ArcadeModal({ HeaderTop = UITheme.Chrome.Stroke, HeaderBottom = Color3.fromHex('#1E1B4B'), 
 		Name = "Modal_Shop",
 		Title = "TOKYO ARSENAL // SHOP",
 		Icon = "Shop",
@@ -157,7 +157,7 @@ function ShopView.New(modalParent: Instance)
 					AutoButtonColor = false,
 					Text = "",
 					Parent = grid,
-				}, { UIKit.Corner(10), UIKit.InkStroke(2.5, rarCol) })
+				}, { UIKit.Corner(6), UIKit.InkStroke(2.5, rarCol) })
 
 				local ic = IconRegistry.Create(tostring(item.Icon or "Crate"), UDim2.fromOffset(56, 56), rarCol)
 				ic.AnchorPoint = Vector2.new(0.5, 0)

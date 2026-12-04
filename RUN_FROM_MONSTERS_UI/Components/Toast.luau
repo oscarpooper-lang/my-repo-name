@@ -45,7 +45,7 @@ function Toast.New(parent: Instance): ToastHandle
 	trove:Add(wrap)
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 12)
+	corner.CornerRadius = UDim.new(0, 6)
 	corner.Parent = wrap
 
 	local stroke = Instance.new("UIStroke")

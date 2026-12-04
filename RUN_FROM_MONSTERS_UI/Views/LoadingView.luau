@@ -84,7 +84,7 @@ function LoadingView.New(playerGui: Instance)
 		Text = "Preloading Tokyo skyline & Kaiju rigs… 0%",
 		Font = UITheme.Fonts.Mono,
 		TextSize = 12,
-		TextColor3 = UITheme.Colors.RunnerCyan,
+		TextColor3 = UITheme.Tokens.Text.Secondary,
 		Position = UDim2.fromOffset(0, 160),
 		Size = UDim2.new(1, 0, 0, 20),
 		Parent = center,
@@ -99,15 +99,15 @@ function LoadingView.New(playerGui: Instance)
 		BackgroundColor3 = UITheme.Tokens.Surface.Track,
 		BorderSizePixel = 0,
 		Parent = center,
-	}, { UIKit.Corner(7), UIKit.InkStroke(2, UITheme.Colors.PanelBorder) })
+	}, { UIKit.Corner(4), UIKit.InkStroke(2, UITheme.Colors.PanelBorder) })
 
 	local barFill = UIKit.New("Frame", {
 		Name = "ProgressFill",
 		Size = UDim2.fromScale(0, 1),
-		BackgroundColor3 = UITheme.Colors.RunnerCyan,
+		BackgroundColor3 = UITheme.Chrome.Stroke,
 		BorderSizePixel = 0,
 		Parent = barTrack,
-	}, { UIKit.Corner(7) })
+	}, { UIKit.Corner(4) })
 
 	local tipLbl = UIKit.StrokedLabel({
 		Text = TIPS[1],

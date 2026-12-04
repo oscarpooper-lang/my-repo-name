@@ -97,10 +97,25 @@ dfx_txt = (root / "Core/DistortionFX.luau").read_text(encoding="utf-8")
 if "Active = false" not in dfx_txt or "_modalDofCount" not in dfx_txt:
     errors.append("[AAA-FX] DistortionFX missing non-blocking Active=false or ref-counted DOF")
 
+# Gate 9: Horror-chrome art direction (UNMASKED reference) present & wired
+kit_txt = (root / "Core/UIKit.luau").read_text(encoding="utf-8")
+for sym in ("function UIKit.SlantedTab(", "function UIKit.ChamferPanel(", "function UIKit.BannerStrip("):
+    if sym not in kit_txt:
+        errors.append(f"[CHROME] UIKit missing horror-chrome primitive: {sym}")
+theme_txt = (root / "Core/UITheme.luau").read_text(encoding="utf-8")
+for sym in ("UITheme.Chrome =", "function UITheme.SafeFont(", '"Oswald"'):
+    if sym not in theme_txt:
+        errors.append(f"[CHROME] UITheme missing horror-chrome token: {sym}")
+dock_txt = (root / "Views/LobbyDock.luau").read_text(encoding="utf-8")
+if "UIKit.SlantedTab(" not in dock_txt or "LobbyTabBar" not in dock_txt:
+    errors.append("[CHROME] LobbyDock is not built on the slanted tab bar")
+if "UIKit.BannerStrip(" not in dock_txt:
+    errors.append("[CHROME] LobbyDock missing horror title strip")
+
 if errors:
     print("QUALITY GATES FAILED:")
     for e in errors:
         print("  -", e)
     sys.exit(1)
 
-print(f"PASS: All 8 quality gates passed across {len(luau_files)} --!strict Luau modules.")
+print(f"PASS: All 9 quality gates passed across {len(luau_files)} --!strict Luau modules.")

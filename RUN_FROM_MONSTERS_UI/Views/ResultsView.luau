@@ -29,13 +29,12 @@ function ResultsView.New(playerGui: Instance)
 	gui.Enabled = false
 	trove:Add(gui)
 
-	local panel = UIKit.Panel({
+	local panel = UIKit.ChamferPanel({
 		Name = "ResultsPanel",
 		Size = UDim2.fromOffset(560, 410),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Accent = UITheme.Colors.Gold,
-		Radius = 16,
 		Parent = safe,
 	})
 	local panelScale = UIKit.New("UIScale", { Scale = 1, Parent = panel })

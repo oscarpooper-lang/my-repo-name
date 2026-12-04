@@ -194,7 +194,7 @@ function SharedHUD.New(playerGui: Instance)
 		local wrap = UIKit.New("Frame", {
 			AutomaticSize = Enum.AutomaticSize.X,
 			Size = UDim2.fromOffset(0, 32),
-			BackgroundColor3 = Color3.fromHex("#151D32"),
+			BackgroundColor3 = Color3.fromHex("#0D1322"),
 			BorderSizePixel = 0,
 			Parent = curGroup,
 		}, {
@@ -289,7 +289,7 @@ function SharedHUD.New(playerGui: Instance)
 			ClipsDescendants = true,
 			Parent = feed,
 		}, {
-			UIKit.Corner(8),
+			UIKit.Corner(4),
 			UIKit.InkStroke(1.5, accent),
 			UIKit.New("UISizeConstraint", { MaxSize = Vector2.new(320, 40) }),
 			UIKit.New("UIListLayout", {
@@ -377,8 +377,8 @@ function SharedHUD.New(playerGui: Instance)
 		leftWing.Visible = not isMobile
 		winPill.Visible = not isMobile
 		rightWing.Size = if isMobile then UDim2.fromOffset(128, 36) elseif isTablet then UDim2.fromOffset(154, 38) else UDim2.fromOffset(186, 38)
-		toastWrap.Position = UDim2.new(0.5, 0, 0, m.TopbarHeight + 8)
-		feed.Position = UDim2.new(1, -16, 0, m.TopbarHeight + 8)
+		toastWrap.Position = UDim2.new(0.5, 0, 0, m.TopbarHeight + 54)
+		feed.Position = UDim2.new(1, -16, 0, m.TopbarHeight + 54)
 	end
 	applyBreakpoint(SafeZone.GetMetrics())
 	trove:Connect(SafeZone.Changed, applyBreakpoint)

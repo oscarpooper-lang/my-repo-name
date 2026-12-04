@@ -79,12 +79,39 @@ assert(shopModal and shopModal.Visible, "shop modal did not open")
 shopModal.Activated:Fire()
 assert(not shopModal.Visible, "shop modal did not close")
 
+-- 6b. Horror-chrome lobby: slanted tab bar, gold selected tab, title strip, red modal chrome.
+local tabBar = hud:FindFirstChild("LobbyTabBar", true)
+assert(tabBar, "lobby tab bar missing")
+assert(shopBtn.Size.X.Offset == if testTouch then 56 else 104, "tab width wrong for viewport")
+local shopBar = shopBtn:FindFirstChild("ActiveBar", true)
+assert(shopBar and shopBar.BackgroundTransparency == 0, "selected tab did not go gold")
+local wedges = 0
+for _, c in ipairs(shopBtn:GetChildren()) do if c.Name == "TabWedge" then wedges += 1 end end
+assert(wedges == 2, "slanted tab wedges missing")
+assert(shopBtn:FindFirstChild("TabFace", true), "slanted tab face missing")
+local strip = hud:FindFirstChild("TitleStrip", true)
+assert(strip, "lobby title strip missing")
+local stripTitle = strip:FindFirstChild("StripTitle", true)
+assert(stripTitle and stripTitle.Text == "RUN FROM MONSTERS", "strip title wrong")
+assert(strip.Visible == not testTouch, "strip visibility wrong for viewport")
+assert(hud:FindFirstChild("KaijuChanceRibbon", true), "chance capsule missing")
+local modalStroke = shopModal:FindFirstChild("ModalStroke", true)
+assert(modalStroke and modalStroke.Thickness == 2.5, "modal red stroke missing")
+local kit = require(folder_Core:WaitForChild("UIKit"))
+local probe = kit.SlantedTab({ Label = "PROBE", Icon = "Shop", Width = 56, Height = 40, IconOnly = true, Parent = tabBar })
+assert(probe.Root.Size.X.Offset == 56, "compact tab width wrong")
+for _, c in ipairs(probe.Root:GetChildren()) do assert(c.ClassName ~= "TextLabel" or c.Name == "Notif", "icon-only tab leaked a label") end
+probe:Destroy()
+
 -- 7. Settings toggle flips live store state through the settings UI.
 local settingsBtn = hud:FindFirstChild("Dock_SETTINGS", true)
 assert(settingsBtn, "dock settings button missing")
 settingsBtn.Activated:Fire()
 local settingsModal = modals:FindFirstChild("Modal_Settings", true)
 assert(settingsModal and settingsModal.Visible, "settings modal did not open")
+local settingsBar = settingsBtn:FindFirstChild("ActiveBar", true)
+assert(settingsBar and settingsBar.BackgroundTransparency == 0, "settings tab did not go gold")
+assert(shopBar.BackgroundTransparency == 0.45, "shop tab did not idle")
 local scrollFrame = nil
 for _, d in ipairs(settingsModal:GetDescendants()) do if d:IsA("ScrollingFrame") then scrollFrame = d; break end end
 assert(scrollFrame, "settings scroll missing")
@@ -153,6 +180,8 @@ store.Set("RoundPhase", "DEPLOYING")
 assert(playerGui:FindFirstChild("RFM_Loading").Enabled, "loading did not show")
 store.Patch({ PlayerRole = "RUNNER", RoundPhase = "ENDED", RoundResults = { Winner = "RUNNERS", Reason = "smoke", XPEarned = 300, CoinsEarned = 90 } })
 assert(playerGui:FindFirstChild("RFM_Results").Enabled, "results did not show")
+local resultsPanel = playerGui:FindFirstChild("ResultsPanel", true)
+assert(resultsPanel and resultsPanel:FindFirstChild("CornerNotch", true), "results chamfer notch missing")
 assert(feel.GetLastPlayed("phase_end") ~= nil, "round-end feel did not play")
 
 -- 10. Drain delay chains (requeue countdown must finish), pump frames
@@ -169,4 +198,4 @@ for _, guiName in ipairs({"RFM_SharedHUD", "RFM_TopbarHUD", "RFM_Modals", "RFM_R
 end
 assert(services.RunService.Heartbeat:Count() == 0, "heartbeat connection leaked on teardown")
 assert(services.RunService.RenderStepped:Count() == 0, "render connection leaked on teardown")
-print("PASS: multi-part icons, bootstrap construction, mock quest/purchase/equip/cooldown/beam flows, dock navigation, settings toggles, coin toast, killfeed, feel-director reactions, key remapping, phase wiring, requeue countdown and clean teardown in a minimal stand-in")
+print("PASS: multi-part icons, bootstrap construction, mock quest/purchase/equip/cooldown/beam flows, dock navigation, horror-chrome tabs/strip/modal chrome, settings toggles, coin toast, killfeed, feel-director reactions, key remapping, phase wiring, requeue countdown and clean teardown in a minimal stand-in")

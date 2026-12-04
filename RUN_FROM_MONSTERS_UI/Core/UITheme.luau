@@ -43,6 +43,8 @@ UITheme.Colors = {
 
 	RunnerCyan     = Color3.fromHex("#48E0FF"),
 	MonsterCrimson = Color3.fromHex("#FF4E5C"),
+	BloodRed       = Color3.fromHex("#A3121F"),
+	SignalRed      = Color3.fromHex("#E8263A"),
 	Gold           = Color3.fromHex("#FFD440"),
 	Purple         = Color3.fromHex("#B86BFF"),
 	MomentumPink   = Color3.fromHex("#FF3B9A"),
@@ -119,6 +121,22 @@ UITheme.Tokens = {
 		Caption = 11,
 		Micro   = 9,
 	},
+}
+
+--// HORROR CHROME (lobby chrome / modal frames / tab bar — UNMASKED reference)
+-- Role identities (Runner cyan, Monster crimson) are preserved in-round; this
+-- table governs the shared crimson/black/gold art direction around them.
+UITheme.Chrome = {
+	Strip       = UITheme.Colors.BloodRed,
+	StripBright = UITheme.Colors.SignalRed,
+	Stroke      = UITheme.Colors.SignalRed,
+	TabActive   = UITheme.Colors.Gold,
+	TabActiveInk = Color3.fromHex("#241A05"),
+	TabIdle     = Color3.fromHex("#141B30"),
+	TabIdleHi   = Color3.fromHex("#1E2947"),
+	FaceTop     = Color3.fromHex("#10182E"),
+	FaceBottom  = Color3.fromHex("#080C16"),
+	NotchRed    = UITheme.Colors.SignalRed,
 }
 
 --// ROLE PALETTE SWAP (Cold Tactical Slate-Cyan vs Scorched Crimson-Obsidian)
@@ -222,10 +240,26 @@ UITheme.Materials = {
 }
 
 --// TYPOGRAPHY --------------------------------------------------------------
+-- SafeFont: dynamic Enum lookup with fallback. The offline mocks accept any
+-- name, so a typo here would only explode in Studio — pcall keeps that loud
+-- failure a quiet fallback instead.
+function UITheme.SafeFont(name: string, fallback: Enum.Font): Enum.Font
+	local ok, got = pcall(function()
+		return (Enum.Font :: any)[name]
+	end)
+	if ok and typeof(got) == "EnumItem" then
+		return got
+	end
+	return fallback
+end
+
+local CONDENSED = UITheme.SafeFont("Oswald", Enum.Font.GothamBlack)
+
 UITheme.Fonts = {
-	Display      = Enum.Font.FredokaOne,
+	Display      = CONDENSED,
 	DisplayBold  = Enum.Font.GothamBlack,
-	DisplayHeavy = Enum.Font.FredokaOne,
+	DisplayHeavy = CONDENSED,
+	Condensed    = CONDENSED,
 	Header       = Enum.Font.GothamBold,
 	Body         = Enum.Font.GothamMedium,
 	BodyMedium   = Enum.Font.GothamMedium,
