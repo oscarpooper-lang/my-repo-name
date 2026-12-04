@@ -5,6 +5,7 @@ local UITheme = require(Core:WaitForChild("UITheme"))
 local UIStore = require(Core:WaitForChild("UIStore"))
 local IconRegistry = require(Core:WaitForChild("IconRegistry"))
 local UIKit = require(Core:WaitForChild("UIKit"))
+local SurfaceFX = require(Core:WaitForChild("SurfaceFX"))
 local Trove = require(Core:WaitForChild("Trove"))
 local GameBridge = require(Root:WaitForChild("GameBridge"))
 
@@ -12,7 +13,7 @@ local LockerView = {}
 
 function LockerView.New(modalParent: Instance)
 	local trove = Trove.New()
-	local modal = UIKit.ArcadeModal({ HeaderTop = Color3.fromHex('#0284C7'), HeaderBottom = Color3.fromHex('#1E1B4B'), 
+	local modal = UIKit.ArcadeModal({ HeaderTop = UITheme.Chrome.Stroke, HeaderBottom = Color3.fromHex('#1E1B4B'), 
 		Name = "Modal_Locker",
 		Title = "LOCKER // OWNED LOADOUT",
 		Icon = "Locker",
@@ -81,10 +82,23 @@ function LockerView.New(modalParent: Instance)
 			})
 			btn:SetDisabled(item.Equipped == true)
 			rowTrove:Add(btn)
+
+			-- Tactile glass + whisper tilt: rows read as physical objects.
+			local rowAccent = if item.Equipped then UITheme.Colors.SuccessGreen else UITheme.Colors.Purple
+			SurfaceFX.ApplyTactileMaterial(row, { Accent = rowAccent, Brackets = false, Conduit = false })
+			rowTrove:Add(SurfaceFX.AttachTilt3D(row, { MaxRotationDeg = 2, Accent = rowAccent }))
 		end
 	end
 
 	trove:Add(UIStore.OnChange("LockerItems", rebuild, true))
+
+	-- Live equips resolve asynchronously; refresh rows on resolution so the
+	-- EQUIPPED state lands without a manual reopen. Preview stays sync.
+	trove:Add(UIStore.OnEvent("RequestResolved", function(payload: any)
+		if type(payload) == "table" and type(payload.Key) == "string" and string.sub(payload.Key, 1, 6) == "EQUIP/" then
+			rebuild()
+		end
+	end))
 
 	return {
 		Open = function() rebuild(); modal:Open() end,

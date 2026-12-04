@@ -148,20 +148,20 @@ function MonsterHUD.New(playerGui: Instance)
 				Text = "",
 				Parent = abilityBar,
 			}, {
-				UIKit.Corner(14),
+				UIKit.Corner(8),
 				UIKit.New("UIFlexItem", { FlexMode = Enum.UIFlexMode.Shrink }),
 				UIKit.New("UIAspectRatioConstraint", { AspectRatio = 1 }),
 			})
 			SafeZone.EnforceTouchTarget(slot, 48)
 			slotTrove:Add(slot)
 
-			local stroke = UIKit.InkStroke(3, if ab.Ready then accent else UITheme.Tokens.Text.Muted)
+			local stroke = UIKit.InkStroke(2.5, if ab.Ready then accent else UITheme.Tokens.Text.Muted)
 			stroke.Parent = slot
 			SurfaceFX.ApplyTactileMaterial(slot, {
 				Accent = accent,
-				Scanlines = true,
+				Scanlines = false,
 				Brackets = true,
-				Conduit = true,
+				Conduit = false,
 				BracketLength = 6,
 			})
 
@@ -194,7 +194,7 @@ function MonsterHUD.New(playerGui: Instance)
 				Visible = not ab.Ready,
 				Parent = slot,
 			})
-			UIKit.Corner(14).Parent = cdLbl
+			UIKit.Corner(8).Parent = cdLbl
 
 			UIKit.StrokedLabel({
 				Text = tostring(ab.Name or ab.Id),

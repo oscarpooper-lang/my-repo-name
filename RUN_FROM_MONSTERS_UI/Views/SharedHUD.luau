@@ -15,11 +15,8 @@ local UIStore = require(Core:WaitForChild("UIStore"))
 local UIAnimator = require(Core:WaitForChild("UIAnimator"))
 local Spring = require(Core:WaitForChild("Spring"))
 local Juice = require(Core:WaitForChild("Juice"))
-local UISounds = require(Core:WaitForChild("UISounds"))
 local IconRegistry = require(Core:WaitForChild("IconRegistry"))
 local UIKit = require(Core:WaitForChild("UIKit"))
-local PerspectiveRig = require(Core:WaitForChild("PerspectiveRig"))
-local DistortionFX = require(Core:WaitForChild("DistortionFX"))
 local Trove = require(Core:WaitForChild("Trove"))
 
 local SharedHUD = {}
@@ -197,7 +194,7 @@ function SharedHUD.New(playerGui: Instance)
 		local wrap = UIKit.New("Frame", {
 			AutomaticSize = Enum.AutomaticSize.X,
 			Size = UDim2.fromOffset(0, 32),
-			BackgroundColor3 = Color3.fromHex("#151D32"),
+			BackgroundColor3 = Color3.fromHex("#0D1322"),
 			BorderSizePixel = 0,
 			Parent = curGroup,
 		}, {
@@ -242,6 +239,137 @@ function SharedHUD.New(playerGui: Instance)
 	local toastScale = UIKit.New("UIScale", { Scale = 1, Parent = toastWrap })
 	local toastLabel = UIKit.StrokedLabel({ Text = "+1 TOKYO COIN!", TextSize = 13, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = toastFace })
 
+	--// KILL FEED (top-right stack, newest first, spring entrance, auto-expire)
+	local feed = UIKit.New("Frame", {
+		Name = "KillFeed",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -16, 0, 66),
+		Size = UDim2.fromOffset(320, 220),
+		BackgroundTransparency = 1,
+		Parent = hudSafe,
+	}, {
+		UIKit.New("UIListLayout", {
+			FillDirection = Enum.FillDirection.Vertical,
+			HorizontalAlignment = Enum.HorizontalAlignment.Right,
+			Padding = UDim.new(0, 6),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+
+	local FEED_MAX = 4
+	local FEED_LIFE = 4.5
+	local feedSerial = 0
+	local feedEntries: { Frame } = {}
+
+	local function feedKindColor(kind: string): Color3
+		if kind == "CITY" then
+			return UITheme.Colors.WarningAmber
+		end
+		if kind == "KO" or kind == "ELIMINATION" then
+			return UITheme.Colors.MonsterCrimson
+		end
+		return UITheme.Colors.Gold
+	end
+
+	local function pushKillFeed(payload: any)
+		local killer = if type(payload) == "table" then tostring(payload.Killer or "???") else "???"
+		local victim = if type(payload) == "table" then tostring(payload.Victim or "???") else "???"
+		local kind = if type(payload) == "table" then tostring(payload.Kind or "") else ""
+		local accent = feedKindColor(kind)
+
+		feedSerial += 1
+		local entry = UIKit.New("Frame", {
+			Name = "KillFeedEntry",
+			LayoutOrder = -feedSerial,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 34),
+			BackgroundColor3 = UITheme.Colors.PanelElevated,
+			BackgroundTransparency = 0.12,
+			BorderSizePixel = 0,
+			ClipsDescendants = true,
+			Parent = feed,
+		}, {
+			UIKit.Corner(4),
+			UIKit.InkStroke(1.5, accent),
+			UIKit.New("UISizeConstraint", { MaxSize = Vector2.new(320, 40) }),
+			UIKit.New("UIListLayout", {
+				FillDirection = Enum.FillDirection.Horizontal,
+				VerticalAlignment = Enum.VerticalAlignment.Center,
+				Padding = UDim.new(0, 6),
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}),
+			UIKit.Padding(0, 10, 0, 10),
+		}) :: Frame
+
+		UIKit.New("Frame", {
+			LayoutOrder = 1,
+			Size = UDim2.fromOffset(4, 20),
+			BackgroundColor3 = accent,
+			BorderSizePixel = 0,
+			Parent = entry,
+		}, { UIKit.Corner(2) })
+		UIKit.StrokedLabel({
+			LayoutOrder = 2,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 34),
+			Text = killer,
+			Font = UITheme.Fonts.DisplayBold,
+			TextSize = 13,
+			TextColor3 = accent,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Parent = entry,
+		})
+		UIKit.StrokedLabel({
+			LayoutOrder = 3,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 34),
+			Text = ">",
+			TextSize = 13,
+			TextColor3 = UITheme.Colors.SecondaryText,
+			Parent = entry,
+		})
+		UIKit.StrokedLabel({
+			LayoutOrder = 4,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 34),
+			Text = victim,
+			TextSize = 13,
+			TextColor3 = UITheme.Colors.PrimaryText,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Parent = entry,
+		})
+
+		local entryScale = UIKit.New("UIScale", { Scale = 0.7, Parent = entry })
+		Spring.Target(entryScale, Spring.Presets.Snap.Damping, Spring.Presets.Snap.Frequency, { Scale = 1 })
+
+		table.insert(feedEntries, entry)
+		while #feedEntries > FEED_MAX do
+			local oldest = table.remove(feedEntries, 1)
+			if oldest and oldest.Parent then
+				oldest:Destroy()
+			end
+		end
+
+		task.delay(FEED_LIFE, function()
+			if not entry.Parent then
+				return
+			end
+			UIAnimator.FadeOut(entry, 0.3)
+			task.delay(0.35, function()
+				if entry.Parent then
+					entry:Destroy()
+				end
+				for i, e in ipairs(feedEntries) do
+					if e == entry then
+						table.remove(feedEntries, i)
+						break
+					end
+				end
+			end)
+		end)
+	end
+	trove:Add(UIStore.OnEvent("KillFeed", pushKillFeed))
+
 	--// RESPONSIVE BREAKPOINT ADAPTATION ------------------------------------
 	local function applyBreakpoint(m: SafeZone.SafeMetrics)
 		local isMobile = m.Breakpoint == "MOBILE"
@@ -249,7 +377,8 @@ function SharedHUD.New(playerGui: Instance)
 		leftWing.Visible = not isMobile
 		winPill.Visible = not isMobile
 		rightWing.Size = if isMobile then UDim2.fromOffset(128, 36) elseif isTablet then UDim2.fromOffset(154, 38) else UDim2.fromOffset(186, 38)
-		toastWrap.Position = UDim2.new(0.5, 0, 0, m.TopbarHeight + 8)
+		toastWrap.Position = UDim2.new(0.5, 0, 0, m.TopbarHeight + 54)
+		feed.Position = UDim2.new(1, -16, 0, m.TopbarHeight + 54)
 	end
 	applyBreakpoint(SafeZone.GetMetrics())
 	trove:Connect(SafeZone.Changed, applyBreakpoint)
@@ -298,25 +427,21 @@ function SharedHUD.New(playerGui: Instance)
 
 	local toastSerial = 0
 	trove:Add(UIStore.OnEvent("CoinCollected", function(payload)
-		UISounds.Play("Coin", 1.1)
+		-- Toast UI only; global layers (sound/burst/chroma/impulse) are owned
+		-- by Core/GameFeel so the event plays exactly once.
 		toastSerial += 1
 		local mine = toastSerial
 		toastLabel.Text = string.format("+%d TOKYO COIN!", if type(payload) == "table" and payload.Amount then payload.Amount else 1)
 		toastWrap.Visible = true
 		toastScale.Scale = 0.72
 		Spring.Target(toastScale, 0.5, 6, { Scale = 1 })
-		Juice.Burst(hudSafe, UDim2.new(0.5, 0, 0, 82), { UITheme.Colors.Gold, UITheme.Colors.RunnerCyan, Color3.new(1, 1, 1) }, 10)
-		DistortionFX.ChromaticPulse(0.24, 0.2)
-		PerspectiveRig.AddImpulse(Vector3.new(0, 0.03, 0.04), Vector3.new(-1.5, 0, 0))
 		task.delay(1.4, function()
 			if toastSerial == mine and toastWrap.Parent then toastWrap.Visible = false end
 		end)
 	end))
 	trove:Add(UIStore.OnEvent("DamageTaken", function()
-		UISounds.Play("Hit")
+		-- View-local crest shake only; global layers owned by Core/GameFeel.
 		UIAnimator.Shake(crest, 5, 0.2)
-		DistortionFX.ChromaticPulse(0.82, 0.32)
-		PerspectiveRig.AddImpulse(Vector3.new(0, -0.05, -0.12), Vector3.new(4, -3, 5))
 	end))
 
 	return {

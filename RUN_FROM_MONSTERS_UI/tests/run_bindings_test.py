@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 root = pathlib.Path(__file__).resolve().parents[1]
-parts = [root / 'tests/bindings_prefix.luau.txt', root / 'Controllers/InputBindings.luau', root / 'tests/bindings_suffix.luau.txt']
+parts = [root / 'tests/bindings_prefix.luau.txt', root / 'Controllers/InputController.luau', root / 'tests/bindings_suffix.luau.txt']
 source = '\n'.join(p.read_text(encoding='utf-8') for p in parts)
 with tempfile.TemporaryDirectory() as td:
     test = pathlib.Path(td) / 'bindings_combined.luau'

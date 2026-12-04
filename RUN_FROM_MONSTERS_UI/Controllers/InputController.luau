@@ -208,10 +208,21 @@ function InputController.Restore()
 	local p = Players.LocalPlayer
 	if not p then return end
 	local map = table.clone(DEFAULTS)
-	for action in pairs(DEFAULTS) do
+	-- Deterministic action order so conflict repair is stable across sessions:
+	-- the first action (alphabetically) within a group keeps a contested key.
+	local actions = {}
+	for action in pairs(DEFAULTS) do table.insert(actions, action) end
+	table.sort(actions)
+	local used: { [string]: boolean } = {}
+	for _, action in ipairs(actions) do
 		local saved = p:GetAttribute("Keybind_" .. action)
 		if type(saved) == "string" and not RESERVED[saved] then
-			map[action] = saved
+			local claim = (GROUP[action] or "?") .. "\0" .. saved
+			if not used[claim] then
+				used[claim] = true
+				map[action] = saved
+			end
+			-- Conflicting saved bindings stay at default instead of shadowing.
 		end
 	end
 	UIStore.Set("InputBindings", map)

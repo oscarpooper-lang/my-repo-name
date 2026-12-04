@@ -10,6 +10,7 @@ local UITheme = require(Core:WaitForChild("UITheme"))
 local UIStore = require(Core:WaitForChild("UIStore"))
 local IconRegistry = require(Core:WaitForChild("IconRegistry"))
 local UIKit = require(Core:WaitForChild("UIKit"))
+local SurfaceFX = require(Core:WaitForChild("SurfaceFX"))
 local Trove = require(Core:WaitForChild("Trove"))
 local GameBridge = require(Root:WaitForChild("GameBridge"))
 local Marketplace = require(Root:WaitForChild("Controllers"):WaitForChild("MarketplaceController"))
@@ -19,7 +20,7 @@ local TABS = { "MONSTERS", "RUNNER TRAILS", "DODGE FX", "PUNCH VFX", "EMOTES", "
 
 function ShopView.New(modalParent: Instance)
 	local trove = Trove.New()
-	local modal = UIKit.ArcadeModal({ HeaderTop = Color3.fromHex('#0284C7'), HeaderBottom = Color3.fromHex('#1E1B4B'), 
+	local modal = UIKit.ArcadeModal({ HeaderTop = UITheme.Chrome.Stroke, HeaderBottom = Color3.fromHex('#1E1B4B'), 
 		Name = "Modal_Shop",
 		Title = "TOKYO ARSENAL // SHOP",
 		Icon = "Shop",
@@ -156,7 +157,7 @@ function ShopView.New(modalParent: Instance)
 					AutoButtonColor = false,
 					Text = "",
 					Parent = grid,
-				}, { UIKit.Corner(10), UIKit.InkStroke(2.5, rarCol) })
+				}, { UIKit.Corner(6), UIKit.InkStroke(2.5, rarCol) })
 
 				local ic = IconRegistry.Create(tostring(item.Icon or "Crate"), UDim2.fromOffset(56, 56), rarCol)
 				ic.AnchorPoint = Vector2.new(0.5, 0)
@@ -181,6 +182,10 @@ function ShopView.New(modalParent: Instance)
 					Size = UDim2.new(1, -12, 0, 20),
 					Parent = card,
 				})
+
+				-- Tactile glass + hover tilt: cards read as physical objects.
+				SurfaceFX.ApplyTactileMaterial(card, { Accent = rarCol, Brackets = false, Conduit = false })
+				cardTrove:Add(SurfaceFX.AttachTilt3D(card, { MaxRotationDeg = 6, Accent = rarCol }))
 
 				cardTrove:Connect(card.Activated, function()
 					selectedItem = item
@@ -211,17 +216,50 @@ function ShopView.New(modalParent: Instance)
 	end
 	tabButtons["MONSTERS"]:SetSelected(true)
 
+	-- Live requests resolve asynchronously (GameBridge.invokeTracked): the
+	-- call above returns while its ledger entry is still PENDING. Freeze
+	-- the inspector on this item meanwhile (no rebuild, no re-clicks) and
+	-- let the listeners below finish the job exactly once per resolution.
+	-- Preview/handler calls resolve synchronously and keep the legacy path.
+	local pendingKey: string? = nil
+
+	local function ledgerPending(key: string): boolean
+		local snap = UIStore.Get("PendingRequests")
+		return type(snap) == "table" and type(snap[key]) == "table" and snap[key].Status == "PENDING"
+	end
+
+	local function trackPending(key: string)
+		pendingKey = key
+		actionBtn:SetDisabled(true)
+	end
+
+	trove:Add(UIStore.OnEvent("RequestResolved", function(payload: any)
+		if type(payload) ~= "table" or payload.Key ~= pendingKey then return end
+		statusLabel.Text = tostring(payload.Message or "")
+		pendingKey = nil
+		rebuildGrid()
+	end))
+	trove:Add(UIStore.OnEvent("RequestTimedOut", function(payload: any)
+		if type(payload) ~= "table" or payload.Key ~= pendingKey then return end
+		statusLabel.Text = "Still waiting on the server... (nothing is charged until it confirms)"
+	end))
+
 	trove:Connect(actionBtn.OnActivated, function()
 		if not selectedItem then return end
+		if pendingKey ~= nil then return end
 		if selectedItem.Owned then
+			local key = "EQUIP/" .. tostring(selectedItem.Category) .. "/" .. tostring(selectedItem.Id)
 			local res = GameBridge.RequestEquip(selectedItem.Id, selectedItem.Category)
 			statusLabel.Text = res.Message or ""
+			if ledgerPending(key) then trackPending(key) return end
 		elseif selectedItem.ProductKind and not GameBridge.IsPreview then
 			local _, msg = Marketplace.Prompt(selectedItem.ProductKind, selectedItem.ProductId)
 			statusLabel.Text = msg
 		else
+			local key = "PURCHASE/" .. tostring(selectedItem.Id)
 			local res = GameBridge.RequestPurchase(selectedItem.Id)
 			statusLabel.Text = res.Message or ""
+			if ledgerPending(key) then trackPending(key) return end
 		end
 		rebuildGrid()
 	end)

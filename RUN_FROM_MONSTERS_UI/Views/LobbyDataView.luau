@@ -4,6 +4,7 @@ local Core = Root:WaitForChild("Core")
 local UITheme = require(Core:WaitForChild("UITheme"))
 local UIStore = require(Core:WaitForChild("UIStore"))
 local UIKit = require(Core:WaitForChild("UIKit"))
+local SurfaceFX = require(Core:WaitForChild("SurfaceFX"))
 local Trove = require(Core:WaitForChild("Trove"))
 local GameBridge = require(Root:WaitForChild("GameBridge"))
 
@@ -12,7 +13,7 @@ local LobbyDataView = {}
 function LobbyDataView.New(modalParent: Instance, kind: "QUESTS" | "LEADERBOARD")
 	local trove = Trove.New()
 	local isQuests = kind == "QUESTS"
-	local modal = UIKit.ArcadeModal({ HeaderTop = Color3.fromHex('#0284C7'), HeaderBottom = Color3.fromHex('#1E1B4B'), 
+	local modal = UIKit.ArcadeModal({ HeaderTop = UITheme.Chrome.Stroke, HeaderBottom = Color3.fromHex('#1E1B4B'), 
 		Name = "Modal_" .. kind,
 		Title = if isQuests then "DAILY QUESTS" else "GLOBAL LEADERBOARD",
 		Icon = if isQuests then "Quests" else "Leaderboard",
@@ -80,6 +81,8 @@ function LobbyDataView.New(modalParent: Instance, kind: "QUESTS" | "LEADERBOARD"
 				})
 				btn:SetDisabled(q.Claimed or not done)
 				rowTrove:Add(btn)
+				SurfaceFX.ApplyTactileMaterial(row, { Accent = UITheme.Colors.Gold, Brackets = false, Conduit = false })
+				rowTrove:Add(SurfaceFX.AttachTilt3D(row, { MaxRotationDeg = 2, Accent = UITheme.Colors.Gold }))
 			end
 		else
 			local entries = UIStore.Get("Leaderboard") or {}
@@ -114,11 +117,23 @@ function LobbyDataView.New(modalParent: Instance, kind: "QUESTS" | "LEADERBOARD"
 					Size = UDim2.fromOffset(114, 48),
 					Parent = row,
 				})
+				SurfaceFX.ApplyTactileMaterial(row, { Accent = col, Brackets = false, Conduit = false })
+				rowTrove:Add(SurfaceFX.AttachTilt3D(row, { MaxRotationDeg = 2, Accent = col }))
 			end
 		end
 	end
 
 	trove:Add(UIStore.OnChange(if isQuests then "Quests" else "Leaderboard", rebuild, true))
+
+	-- Live claims resolve asynchronously; refresh quest rows on resolution
+	-- so the CLAIMED state lands without a manual reopen. Preview stays sync.
+	if isQuests then
+		trove:Add(UIStore.OnEvent("RequestResolved", function(payload: any)
+			if type(payload) == "table" and type(payload.Key) == "string" and string.sub(payload.Key, 1, 6) == "CLAIM/" then
+				rebuild()
+			end
+		end))
+	end
 
 	return {
 		Open = function() rebuild(); modal:Open() end,

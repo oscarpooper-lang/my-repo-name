@@ -6,8 +6,16 @@ import sys
 import tempfile
 
 root = pathlib.Path(__file__).resolve().parents[1]
-parts = [root / 'tests/network_prefix.luau.txt', root / 'UINetwork.luau', root / 'tests/network_suffix.luau.txt']
-source = '\n'.join(p.read_text(encoding='utf-8') for p in parts)
+chunks = [
+    (root / 'tests/network_prefix.luau.txt').read_text(encoding='utf-8'),
+    (root / 'Core/Trove.luau').read_text(encoding='utf-8'),
+    '\nend\nlocal function loadStore()\n',
+    (root / 'Core/UIStore.luau').read_text(encoding='utf-8'),
+    '\nend\nlocal function loadBridge()\n',
+    (root / 'GameBridge.luau').read_text(encoding='utf-8'),
+    (root / 'tests/network_suffix.luau.txt').read_text(encoding='utf-8'),
+]
+source = '\n'.join(chunks)
 with tempfile.TemporaryDirectory() as td:
     test = pathlib.Path(td) / 'network_combined.luau'
     test.write_text(source, encoding='utf-8')

@@ -6,10 +6,14 @@
 
 All `.luau` application files start with `--!strict`. They passed a standalone Luau syntax check and Roblox-aware static analysis using luau-lsp 1.70.1 and downloaded Roblox API definitions. This is not a Roblox Studio play test; no Roblox session or user-supplied rendering stand-in was available to execute the UI.
 
+## Art direction
+
+Horror-chrome style: near-black panels, thin signal-red strokes, gold active states, condensed Oswald display type, slanted tab silhouettes, and chamfered plates with red corner notches. Shared tokens live in `UITheme.Chrome`; the lobby tab bar, title strip, and modal frames are built from `UIKit.SlantedTab`, `UIKit.BannerStrip`, `UIKit.ChamferPanel`, and `UIKit.ArcadeModal`. In-round role identities are unchanged (Runner slate-cyan, Monster crimson-obsidian) so teams stay readable at a glance. The slanted/angled shapes are composited from opaque same-color pieces (no background cutouts), so they render cleanly over the live 3D viewport.
+
 ## Installation
 
-1. Create `ReplicatedStorage/RUN_FROM_MONSTERS_UI`. Insert each of `UITheme`, `Mesh3DForge`, `UINetwork`, and `UIAnimator` from the root files as a ModuleScript (without the `.luau` extension).
-2. Create folders `Components`, `Views`, and `Controllers` inside that folder. Insert each application's file from the corresponding directory as a ModuleScript, named without `.luau`.
+1. Create `ReplicatedStorage/RUN_FROM_MONSTERS_UI`. Insert `GameBridge` from the root files as a ModuleScript (without the `.luau` extension). (`UITheme` and `UIAnimator` also exist at root as thin legacy shims; new installs should require `Core/UITheme` and `Core/UIAnimator` instead.)
+2. Create folders `Core`, `Components`, `Views`, and `Controllers` inside that folder. Insert each application's file from the corresponding directory as a ModuleScript, named without `.luau`.
 3. Add `ClientBootstrap.client.luau` as a LocalScript in `StarterPlayer/StarterPlayerScripts`, named `ClientBootstrap`. Do not put it under ReplicatedStorage.
 4. Run a Studio play test. If no usable `StateSync` or `RoundFeedback` RemoteEvent exists, the local preview selector appears. HIDE/SHOW collapses its toolbar. The selector supports Lobby, Deploying, Runner, Monster, Ended and Spectate, plus mock events. Preview does not send any remote requests, even if some real remotes exist. Preview data and rewards are only local and temporary.
 
@@ -17,7 +21,7 @@ Use the files in this archive together, replacing previous chat copies. The `tes
 
 ## Network integration — provisional, not a backend implementation
 
-Remote names are searched recursively under ReplicatedStorage. The actual game must implement and validate the contracts, or adapt `UINetwork`:
+Remote names are searched recursively under ReplicatedStorage (once at startup, plus live re-discovery when remotes arrive late). The actual game must implement and validate the contracts, or adapt `GameBridge` (`GameBridge.CONFIG` is the only table that needs editing):
 
 - `StateSync` (RemoteEvent): sends a snapshot table of client-visible state. `RoundFeedback` (RemoteEvent) sends an event-name string and a payload table.
 - `PunchRemote` (RemoteEvent): `(charge, released)`. `GodzillaCommandEvent` (RemoteEvent): an ability ID. `RunnerAction` (RemoteEvent): a runner action ID. The server must independently validate role, timing, cooldowns, location, targets and action eligibility.
@@ -34,7 +38,7 @@ These contracts have not been checked against the user's existing game. Integrat
 
 `Controllers/SettingsController` applies master × category volume to existing `SoundGroup` objects named `Music` and `SFX` under SoundService; the game must assign its sounds to the appropriate groups. Ungrouped audio and newer audio graphs are not controlled. Settings are also exposed as local player `Setting_*` attributes so game-specific systems can opt in; those attributes are not persistent storage.
 
-The UI itself consumes `HideParkourHUD`, `ShowControlsHints`, `VFXQuality` (speed lines and icon orbit), and `ScreenShake` (shared HUD shake). Icon orbits are also suppressed for touch-only devices. The remaining graphics/gameplay options require game-side systems that consume the attributes. The CONTROLS page supports keyboard remapping for the UI-owned CLAW, TAIL, BEAM, POSE, PUNCH, DASH and SLIDE actions. Bindings are stored in local-session player attributes; reset restores the mouse defaults. Movement keys, Space, Tab and Escape remain reserved, and Roblox's standard jump binding is not remapped. The UI-owned handlers send action requests and may conflict with existing game handlers unless integrated deliberately. Shift-lock and audio/VFX behavior in an existing game cannot be guaranteed without that integration.
+The UI itself consumes `HideParkourHUD`, `ShowControlsHints`, `VFXQuality` (speed lines and icon orbit), and `ScreenShake` (shared HUD shake). Icon orbits are also suppressed for touch-only devices. The remaining graphics/gameplay options require game-side systems that consume the attributes. The CONTROLS page supports keyboard/mouse remapping for the ten UI-owned actions (BREATH, MODE, CLAW, TAIL, STOMP, ROAR, POSE, PUNCH, DASH, SLIDE): click a key button, then press the replacement (Esc cancels, conflicts and reserved keys report in the status line). Bindings are stored in local-session player attributes; reset restores the mouse defaults. Movement keys, Space, Tab and Escape remain reserved, and Roblox's standard jump binding is not remapped. The UI-owned handlers send action requests and may conflict with existing game handlers unless integrated deliberately. Shift-lock and audio/VFX behavior in an existing game cannot be guaranteed without that integration.
 
 ## Offline checks included
 
@@ -50,7 +54,7 @@ python3 tests/run_ui_smoke.py /path/to/luau
 python3 tests/run_ui_smoke.py /path/to/luau --touch
 ```
 
-The quality gates need only Python (strict headers, API surface, teardown coverage across all 47 modules). The other runners need a Luau CLI (`luau` or `luau-analyze`); the UI smoke suite assembles every module into one file, so it also catches cross-module require/shape mistakes.
+The quality gates need only Python (strict headers, API surface, teardown coverage across all 38 modules). The other runners need a Luau CLI (`luau` or `luau-analyze`); the UI smoke suite assembles every module into one file, so it also catches cross-module require/shape mistakes.
 
 To reproduce the Roblox-aware static analysis with luau-lsp 1.70.1 and a separately downloaded Roblox `globalTypes.None.d.luau` definitions file:
 

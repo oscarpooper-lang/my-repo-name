@@ -72,14 +72,12 @@ function RoleRevealView.New(playerGui: Instance)
 	})
 
 	-- Beat 2 & 3: Main Role Slam Card
-	local panel = UIKit.Panel({
+	local panel = UIKit.ChamferPanel({
 		Name = "RevealBanner",
 		Size = UDim2.fromOffset(560, 210),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.46),
 		Accent = UITheme.Colors.RunnerCyan,
-		Radius = 16,
-		ZIndex = 6,
 		Parent = root,
 	})
 	local panelScale = UIKit.New("UIScale", { Scale = 1, Parent = panel })

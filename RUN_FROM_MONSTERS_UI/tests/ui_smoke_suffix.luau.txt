@@ -1,21 +1,26 @@
 bootstrap()
 local bridge = require(root:WaitForChild("GameBridge"))
 local store = require(folder_Core:WaitForChild("UIStore"))
+local feel = require(folder_Core:WaitForChild("GameFeel"))
 local inputCtl = require(folder_Controllers:WaitForChild("InputController"))
 
--- 1. Legacy Mesh3D icons still assemble from multiple parts.
-local forge = require(root:WaitForChild("Mesh3DForge"))
-for _, name in ipairs({"Gear", "Coin", "Crown", "Runner", "Monster", "Lightning", "Skull", "Cart", "Claw", "Tail", "Beam", "Pose", "Player", "Trophy", "Heart", "Shield", "Star", "Lock", "Check", "Cross", "Arrow", "Eye", "Fist", "Bolt", "Gem", "Kaiju", "Trail", "Emote"}) do
-    local icon = forge.MakeIcon(name)
-    local partCount = 0
-    for _, child in ipairs(icon.Model:GetChildren()) do if child:IsA("BasePart") then partCount += 1 end end
-    assert(partCount > 1, name .. " must be assembled from multiple parts")
-    icon:Destroy()
+-- 1. IconRegistry builds every registered icon; unknown names degrade to placeholders.
+local icons = require(folder_Core:WaitForChild("IconRegistry"))
+local iconCount = 0
+for name, _ in pairs(icons.Icons) do
+    iconCount += 1
+    local badge = icons.Create(name, UDim2.fromOffset(42, 42))
+    assert(badge and badge:IsA("Frame"), name .. " did not build")
+    badge:Destroy()
 end
+assert(iconCount > 40, "icon registry too small: " .. tostring(iconCount))
+local missing = icons.Create("NoSuchIcon", UDim2.fromOffset(42, 42))
+assert(missing, "unknown icon did not degrade gracefully")
+missing:Destroy()
 
 -- 2. Bootstrap constructed every current-stack GUI and selected preview mode.
 assert(bridge.IsPreview, "expected preview with no live remotes or attributes")
-for _, guiName in ipairs({"RFM_SharedHUD", "RFM_TopbarHUD", "RFM_Modals", "RFM_RunnerHUD", "RFM_RunnerOverlay", "RFM_MonsterHUD", "RFM_SpectatorHUD", "RFM_Loading", "RFM_RoleReveal", "RFM_Results", "RFM_DevPreview", "RFM_DistortionFX"}) do
+for _, guiName in ipairs({"RFM_SharedHUD", "RFM_TopbarHUD", "RFM_Modals", "RFM_RunnerHUD", "RFM_RunnerOverlay", "RFM_MonsterHUD", "RFM_SpectatorHUD", "RFM_Loading", "RFM_RoleReveal", "RFM_Results", "RFM_DevPreview", "RFM_DistortionFX", "RFM_GameFeel"}) do
     assert(playerGui:FindFirstChild(guiName), guiName .. " did not construct")
 end
 
@@ -27,6 +32,7 @@ local claim = bridge.RequestClaimQuest("q_survive")
 assert(claim.Success, "preview quest claim failed: " .. tostring(claim.Message))
 assert(store.Get("CurrencyBalance") == before + 500, "claim reward missing from balance")
 assert(questNotices == 1, "quest subscribers were not notified")
+assert(feel.GetLastPlayed("quest") ~= nil, "quest claim feel did not play")
 questSub:Disconnect()
 assert(not bridge.RequestClaimQuest("q_survive").Success, "duplicate quest claim allowed")
 assert(not bridge.RequestClaimQuest("q_coins").Success, "incomplete quest claimed")
@@ -34,11 +40,13 @@ assert(not bridge.RequestClaimQuest("q_coins").Success, "incomplete quest claime
 -- 4. Purchase lands in the locker, equip sticks, duplicates rejected.
 local bought = bridge.RequestPurchase("trail_neon_cyan")
 assert(bought.Success, "preview purchase failed: " .. tostring(bought.Message))
+assert(feel.GetLastPlayed("purchase") ~= nil, "purchase feel did not play")
 assert(store.Get("CurrencyBalance") == before + 500 - 650, "incorrect preview purchase balance")
 local owns = false
 for _, item in ipairs(store.Get("LockerItems")) do if item.Id == "trail_neon_cyan" then owns = true end end
 assert(owns, "purchase missing from preview locker")
 assert(bridge.RequestEquip("trail_neon_cyan", "RUNNER TRAILS").Success, "preview equip failed")
+assert(feel.GetLastPlayed("equip") ~= nil, "equip feel did not play")
 local equippedName = nil
 for _, item in ipairs(store.Get("LockerItems")) do if item.Category == "RUNNER TRAILS" and item.Equipped then equippedName = item.Id end end
 assert(equippedName == "trail_neon_cyan", "equip did not stick")
@@ -56,6 +64,8 @@ assert(claw().Ready == true, "cooldown did not tick down")
 abSub:Disconnect()
 bridge.RequestAbility("MODE")
 assert(store.Get("BeamMode") == "FLAMES", "beam mode did not cycle")
+store.EmitEvent("DamageTaken", { Amount = 25 })
+assert(feel.GetLastPlayed("damage") ~= nil, "damage feel did not play")
 bridge.MockFireBeam()
 assert(store.Get("BeamState") == "CHARGING", "beam did not start charging")
 for _ = 1, 200 do if store.Get("BeamState") == "READY" then break end; pumpDelays(1) end
@@ -73,12 +83,39 @@ assert(shopModal and shopModal.Visible, "shop modal did not open")
 shopModal.Activated:Fire()
 assert(not shopModal.Visible, "shop modal did not close")
 
+-- 6b. Horror-chrome lobby: slanted tab bar, gold selected tab, title strip, red modal chrome.
+local tabBar = hud:FindFirstChild("LobbyTabBar", true)
+assert(tabBar, "lobby tab bar missing")
+assert(shopBtn.Size.X.Offset == if testTouch then 56 else 104, "tab width wrong for viewport")
+local shopBar = shopBtn:FindFirstChild("ActiveBar", true)
+assert(shopBar and shopBar.BackgroundTransparency == 0, "selected tab did not go gold")
+local wedges = 0
+for _, c in ipairs(shopBtn:GetChildren()) do if c.Name == "TabWedge" then wedges += 1 end end
+assert(wedges == 2, "slanted tab wedges missing")
+assert(shopBtn:FindFirstChild("TabFace", true), "slanted tab face missing")
+local strip = hud:FindFirstChild("TitleStrip", true)
+assert(strip, "lobby title strip missing")
+local stripTitle = strip:FindFirstChild("StripTitle", true)
+assert(stripTitle and stripTitle.Text == "RUN FROM MONSTERS", "strip title wrong")
+assert(strip.Visible == not testTouch, "strip visibility wrong for viewport")
+assert(hud:FindFirstChild("KaijuChanceRibbon", true), "chance capsule missing")
+local modalStroke = shopModal:FindFirstChild("ModalStroke", true)
+assert(modalStroke and modalStroke.Thickness == 2.5, "modal red stroke missing")
+local kit = require(folder_Core:WaitForChild("UIKit"))
+local probe = kit.SlantedTab({ Label = "PROBE", Icon = "Shop", Width = 56, Height = 40, IconOnly = true, Parent = tabBar })
+assert(probe.Root.Size.X.Offset == 56, "compact tab width wrong")
+for _, c in ipairs(probe.Root:GetChildren()) do assert(c.ClassName ~= "TextLabel" or c.Name == "Notif", "icon-only tab leaked a label") end
+probe:Destroy()
+
 -- 7. Settings toggle flips live store state through the settings UI.
 local settingsBtn = hud:FindFirstChild("Dock_SETTINGS", true)
 assert(settingsBtn, "dock settings button missing")
 settingsBtn.Activated:Fire()
 local settingsModal = modals:FindFirstChild("Modal_Settings", true)
 assert(settingsModal and settingsModal.Visible, "settings modal did not open")
+local settingsBar = settingsBtn:FindFirstChild("ActiveBar", true)
+assert(settingsBar and settingsBar.BackgroundTransparency == 0, "settings tab did not go gold")
+assert(shopBar.BackgroundTransparency == 0.45, "shop tab did not idle")
 local scrollFrame = nil
 for _, d in ipairs(settingsModal:GetDescendants()) do if d:IsA("ScrollingFrame") then scrollFrame = d; break end end
 assert(scrollFrame, "settings scroll missing")
@@ -103,6 +140,16 @@ for _, d in ipairs(toast:GetDescendants()) do if d:IsA("TextLabel") then toastTe
 assert(toastText == "+5 TOKYO COIN!", "toast text wrong: " .. tostring(toastText))
 for _ = 1, 200 do if not toast.Visible then break end; pumpDelays(1) end
 assert(not toast.Visible, "coin toast did not auto-hide")
+assert(feel.GetLastPlayed("coin") ~= nil, "coin feel did not play")
+store.EmitEvent("KillFeed", { Killer = "GODZILLA", Victim = "Shibuya Tower", Kind = "CITY" })
+store.EmitEvent("KillFeed", { Killer = "GODZILLA", Victim = "Runner_7", Kind = "KO" })
+local feed = hud:FindFirstChild("KillFeed", true)
+assert(feed, "killfeed missing")
+local function feedCount() local n = 0; for _, c in ipairs(feed:GetChildren()) do if c.Name == "KillFeedEntry" then n += 1 end end; return n end
+assert(feedCount() == 2, "killfeed entries missing")
+assert(feel.GetLastPlayed("kill") ~= nil, "kill feel did not play")
+for _ = 1, 200 do if feedCount() == 0 then break end; pumpDelays(1) end
+assert(feedCount() == 0, "killfeed entries did not expire")
 
 -- 8. Key remap round-trip on the new input controller.
 assert(inputCtl.Set("DASH", "F"), "valid remap rejected")
@@ -110,6 +157,39 @@ assert(store.Get("InputBindings").DASH == "F", "remap did not stick")
 assert(not inputCtl.Set("DASH", "W"), "reserved key accepted")
 inputCtl.Reset()
 assert(store.Get("InputBindings").DASH == "LeftShift", "keybind reset failed")
+
+-- 8b. Remap UI capture path: click a keybind button, then press a key.
+-- (Section 7 closed via the backdrop, so the tab is still selected: the
+-- first fire deselects, the second reopens.)
+settingsBtn.Activated:Fire()
+settingsBtn.Activated:Fire()
+assert(settingsModal.Visible, "settings modal did not reopen")
+local dashBtn = nil
+for _, d in ipairs(settingsModal:GetDescendants()) do
+    if d:IsA("TextLabel") and string.find(d.Text, "Air Dash", 1, true) then
+        for _, c in ipairs(d.Parent:GetChildren()) do
+            if c:IsA("TextButton") then dashBtn = c; break end end
+    end
+end
+assert(dashBtn, "dash keybind button missing")
+dashBtn.Activated:Fire()
+assert(store.Get("InputBindings").DASH == "LeftShift", "capture rebound early")
+services.UserInputService.InputBegan:Fire({UserInputType = Enum.UserInputType.Keyboard, KeyCode = {Name = "F"}})
+assert(store.Get("InputBindings").DASH == "F", "capture did not rebind")
+dashBtn.Activated:Fire()
+services.UserInputService.InputBegan:Fire({UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.Escape})
+assert(store.Get("InputBindings").DASH == "F", "cancel rebound")
+dashBtn.Activated:Fire()
+services.UserInputService.InputBegan:Fire({UserInputType = Enum.UserInputType.Keyboard, KeyCode = {Name = "C"}})
+assert(store.Get("InputBindings").DASH == "F", "conflict rebound")
+local conflictShown = false
+for _, d in ipairs(settingsModal:GetDescendants()) do
+    if d:IsA("TextLabel") and d.Text == "Already bound to SLIDE." then conflictShown = true end
+end
+assert(conflictShown, "conflict message missing")
+inputCtl.Reset()
+settingsModal.Activated:Fire()
+assert(not settingsModal.Visible, "settings modal did not close")
 
 -- 9. Role/phase wiring incl. touch controls, mocks and results countdown.
 store.Patch({ PlayerRole = "RUNNER", RoundPhase = "ACTIVE", RoundTimeRemaining = 120 })
@@ -129,12 +209,17 @@ assert(store.Get("RunnerCoins") == 1, "coin mock failed")
 bridge.MockTakeDamage()
 store.Patch({ PlayerRole = "MONSTER" })
 assert(playerGui:FindFirstChild("RFM_MonsterHUD").Enabled, "monster HUD did not enable")
+store.Set("MonsterRampage", 1)
+assert(feel.GetLastPlayed("roar") ~= nil, "rampage roar did not play")
 store.Patch({ PlayerRole = "SPECTATOR" })
 assert(playerGui:FindFirstChild("RFM_SpectatorHUD").Enabled, "spectator HUD did not enable")
 store.Set("RoundPhase", "DEPLOYING")
 assert(playerGui:FindFirstChild("RFM_Loading").Enabled, "loading did not show")
 store.Patch({ PlayerRole = "RUNNER", RoundPhase = "ENDED", RoundResults = { Winner = "RUNNERS", Reason = "smoke", XPEarned = 300, CoinsEarned = 90 } })
 assert(playerGui:FindFirstChild("RFM_Results").Enabled, "results did not show")
+local resultsPanel = playerGui:FindFirstChild("ResultsPanel", true)
+assert(resultsPanel and resultsPanel:FindFirstChild("CornerNotch", true), "results chamfer notch missing")
+assert(feel.GetLastPlayed("phase_end") ~= nil, "round-end feel did not play")
 
 -- 10. Drain delay chains (requeue countdown must finish), pump frames
 -- (springs, distortion, bursts, shake) then verify clean teardown.
@@ -150,4 +235,4 @@ for _, guiName in ipairs({"RFM_SharedHUD", "RFM_TopbarHUD", "RFM_Modals", "RFM_R
 end
 assert(services.RunService.Heartbeat:Count() == 0, "heartbeat connection leaked on teardown")
 assert(services.RunService.RenderStepped:Count() == 0, "render connection leaked on teardown")
-print("PASS: multi-part icons, bootstrap construction, mock quest/purchase/equip/cooldown/beam flows, dock navigation, settings toggles, coin toast, key remapping, phase wiring, requeue countdown and clean teardown in a minimal stand-in")
+print("PASS: icon registry, bootstrap construction, mock quest/purchase/equip/cooldown/beam flows, dock navigation, horror-chrome tabs/strip/modal chrome, settings toggles, coin toast, killfeed, feel-director reactions, key remapping, phase wiring, requeue countdown and clean teardown in a minimal stand-in")

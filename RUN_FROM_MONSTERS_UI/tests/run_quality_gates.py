@@ -8,6 +8,10 @@ Runs in pure Python (no external binaries required) and verifies:
   4. Balanced Luau brackets/parentheses across all .luau files
   5. Every View implements Destroy teardown
   6. All Python test runners compile cleanly
+  7. AAA engine modules (PerspectiveRig, DistortionFX, SurfaceFX, GameFeel) present & wired
+  8. AAA precision & Studio-safety checks
+  9. Horror-chrome art direction primitives, tokens & dock wiring
+  10. Deleted legacy modules stay deleted (no resurrected files or requires)
 """
 import pathlib
 import py_compile
@@ -33,8 +37,8 @@ for shim_name in ("UITheme.luau", "UIAnimator.luau"):
     if len(txt) > 350 or 'WaitForChild("Core")' not in txt:
         errors.append(f"[SHIM] {shim_name} is not a thin shim delegating to Core/")
 
-# Gate 3: No module in Core/, Components/, Controllers/, Views/, Mesh3D/ should require Root UITheme/UIAnimator
-for folder in ("Core", "Components", "Controllers", "Views", "Mesh3D"):
+# Gate 3: No module in Core/, Components/, Controllers/, Views/ should require Root UITheme/UIAnimator
+for folder in ("Core", "Components", "Controllers", "Views"):
     for f in sorted((root / folder).glob("*.luau")):
         txt = f.read_text(encoding="utf-8")
         if re.search(r'Root:WaitForChild\(["\'](UITheme|UIAnimator)["\']\)', txt):
@@ -77,12 +81,12 @@ for pyf in sorted((root / "tests").glob("*.py")):
     except py_compile.PyCompileError as exc:
         errors.append(f"[PY-TEST] {pyf.name}: {exc}")
 
-# Gate 7: AAA Perspective, Distortion & Tactile Surface modules present & wired
-for mod in ("Core/PerspectiveRig.luau", "Core/DistortionFX.luau", "Core/SurfaceFX.luau"):
+# Gate 7: AAA Perspective, Distortion, Tactile Surface & Feel Director modules present & wired
+for mod in ("Core/PerspectiveRig.luau", "Core/DistortionFX.luau", "Core/SurfaceFX.luau", "Core/GameFeel.luau"):
     if not (root / mod).exists():
         errors.append(f"[AAA] Missing required engine module: {mod}")
 boot_txt = (root / "ClientBootstrap.client.luau").read_text(encoding="utf-8")
-for sym in ("PerspectiveRig.Init()", "DistortionFX.Init(", "PerspectiveRig.Destroy()", "DistortionFX.Destroy()"):
+for sym in ("PerspectiveRig.Init()", "DistortionFX.Init(", "GameFeel.Init(", "PerspectiveRig.Destroy()", "DistortionFX.Destroy()", "GameFeel.Destroy()"):
     if sym not in boot_txt:
         errors.append(f"[AAA] ClientBootstrap missing lifecycle call: {sym}")
 
@@ -97,10 +101,62 @@ dfx_txt = (root / "Core/DistortionFX.luau").read_text(encoding="utf-8")
 if "Active = false" not in dfx_txt or "_modalDofCount" not in dfx_txt:
     errors.append("[AAA-FX] DistortionFX missing non-blocking Active=false or ref-counted DOF")
 
+# Gate 9: Horror-chrome art direction (UNMASKED reference) present & wired
+kit_txt = (root / "Core/UIKit.luau").read_text(encoding="utf-8")
+for sym in ("function UIKit.SlantedTab(", "function UIKit.ChamferPanel(", "function UIKit.BannerStrip("):
+    if sym not in kit_txt:
+        errors.append(f"[CHROME] UIKit missing horror-chrome primitive: {sym}")
+theme_txt = (root / "Core/UITheme.luau").read_text(encoding="utf-8")
+for sym in ("UITheme.Chrome =", "function UITheme.SafeFont(", '"Oswald"'):
+    if sym not in theme_txt:
+        errors.append(f"[CHROME] UITheme missing horror-chrome token: {sym}")
+dock_txt = (root / "Views/LobbyDock.luau").read_text(encoding="utf-8")
+if "UIKit.SlantedTab(" not in dock_txt or "LobbyTabBar" not in dock_txt:
+    errors.append("[CHROME] LobbyDock is not built on the slanted tab bar")
+if "UIKit.BannerStrip(" not in dock_txt:
+    errors.append("[CHROME] LobbyDock missing horror title strip")
+
+# Gate 10: Deleted legacy modules stay deleted (audit: 4,209 dead lines removed)
+for gone in ("Views/LobbyView.luau", "Components/UIComponents.luau", "Components/Button.luau",
+             "Components/Card.luau", "Components/Modal.luau", "Mesh3DForge.luau",
+             "Mesh3D/GeometryBuilders.luau", "Mesh3D/ViewportPool.luau",
+             "Controllers/InputBindings.luau", "UINetwork.luau"):
+    if (root / gone).exists():
+        errors.append(f"[LEGACY] Deleted legacy path resurrected: {gone}")
+for f in luau_files:
+    txt = f.read_text(encoding="utf-8")
+    for name in ("UIComponents", "Mesh3DForge", "UINetwork", "GeometryBuilders", "ViewportPool", "LobbyView"):
+        if re.search(r'WaitForChild\(["\']' + name + r'["\']\)', txt):
+            errors.append(f"[LEGACY] {f.relative_to(root)} requires deleted module {name}")
+    if re.search(r'Controllers["\']?\s*\)?:WaitForChild\(["\']InputBindings["\']\)', txt):
+        errors.append(f"[LEGACY] {f.relative_to(root)} requires deleted module InputBindings")
+
+# Gate 11: Static icon references must resolve to registered IconRegistry names.
+# Dynamic icons (server catalog data, ability-config ingress) intentionally
+# fall back to the "Missing icon" badge at runtime; only static refs are gated.
+reg_txt = (root / "Core/IconRegistry.luau").read_text(encoding="utf-8")
+registered = set(re.findall(r"^\t(\w+)\s*=\s*(?:atlasCell|placeholder)\(", reg_txt, re.M))
+assert registered, "IconRegistry name census failed"
+for f in luau_files:
+    if f.name == "IconRegistry.luau":
+        continue
+    for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        refs = []
+        for m in re.finditer(r"(?<![\w])Icon\s*=", line):
+            segment = line[m.end():].split(",", 1)[0]
+            refs.extend(re.findall(r'"([^"]+)"', segment))
+        for m in re.finditer(r"IconRegistry\.(?:Create|Get)\(", line):
+            refs.extend(re.findall(r'"([^"]+)"', line[m.end():]))
+        for m in re.finditer(r"(?:makeKeyPill|makeAutoPill)\(\"", line):
+            refs.extend(re.findall(r'"([^"]+)"', line[m.end():].split(",", 1)[0]))
+        for ref in refs:
+            if ref not in registered:
+                errors.append(f"[ICON] {f.relative_to(root)}:{i} unregistered icon '{ref}'")
+
 if errors:
     print("QUALITY GATES FAILED:")
     for e in errors:
         print("  -", e)
     sys.exit(1)
 
-print(f"PASS: All 8 quality gates passed across {len(luau_files)} --!strict Luau modules.")
+print(f"PASS: All 11 quality gates passed across {len(luau_files)} --!strict Luau modules.")
