@@ -105,6 +105,13 @@ GameBridge.CONFIG = {
 
 GameBridge.IsPreview = false
 local _trove = Trove.New()
+-- Respawn-scoped child troves: each new character / leaderstats folder
+-- Cleans the previous generation's binds instead of accumulating dead
+-- connections in the root trove for the rest of the session.
+local _charTrove = Trove.New()
+local _statsTrove = Trove.New()
+_trove:Add(_charTrove)
+_trove:Add(_statsTrove)
 local _remotes: { [string]: Instance } = {}
 local _actionHandlers: { [string]: (...any) -> any } = {}
 local _mockCooldowns: { [string]: number } = {}
@@ -473,6 +480,9 @@ local function bindHumanoid(player: Player)
 	local function onChar(char: Model)
 		local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
 		if not hum then return end
+		-- A slow-loading character must not hijack binds from a newer spawn.
+		if char ~= player.Character then return end
+		_charTrove:Clean()
 		local function syncHP()
 			UIStore.Patch({
 				PlayerHealth = math.max(0, math.floor(hum.Health)),
@@ -480,8 +490,8 @@ local function bindHumanoid(player: Player)
 			})
 		end
 		syncHP()
-		_trove:Connect(hum.HealthChanged, syncHP)
-		_trove:Connect(hum:GetPropertyChangedSignal("MaxHealth"), syncHP)
+		_charTrove:Connect(hum.HealthChanged, syncHP)
+		_charTrove:Connect(hum:GetPropertyChangedSignal("MaxHealth"), syncHP)
 	end
 	if player.Character then
 		task.spawn(onChar, player.Character)
@@ -491,15 +501,17 @@ end
 
 local function bindLeaderstats(player: Player)
 	local function attach(folder: Instance)
+		-- A replaced leaderstats folder retires the previous folder's binds.
+		_statsTrove:Clean()
 		local coins = folder:FindFirstChild(GameBridge.CONFIG.LeaderstatsCoinsName)
 		if coins and (coins:IsA("IntValue") or coins:IsA("NumberValue")) then
 			UIStore.Set("CurrencyBalance", (coins :: NumberValue).Value)
-			_trove:Connect((coins :: NumberValue).Changed, function(v) UIStore.Set("CurrencyBalance", v) end)
+			_statsTrove:Connect((coins :: NumberValue).Changed, function(v) UIStore.Set("CurrencyBalance", v) end)
 		end
 		local wins = folder:FindFirstChild(GameBridge.CONFIG.LeaderstatsWinsName)
 		if wins and (wins:IsA("IntValue") or wins:IsA("NumberValue")) then
 			UIStore.Set("Wins", (wins :: NumberValue).Value)
-			_trove:Connect((wins :: NumberValue).Changed, function(v) UIStore.Set("Wins", v) end)
+			_statsTrove:Connect((wins :: NumberValue).Changed, function(v) UIStore.Set("Wins", v) end)
 		end
 	end
 	local existing = player:FindFirstChild("leaderstats")

@@ -2,7 +2,7 @@
 
 ## Checks performed
 
-- All 38 application `.luau` modules compiled with the standalone Luau compiler (syntax only), plus 10 static quality gates (strict headers, shim discipline, teardown coverage, AAA engine wiring, horror-chrome art direction, legacy-deletion lock).
+- All 38 application `.luau` modules compiled with the standalone Luau compiler (syntax only), plus 11 static quality gates (strict headers, shim discipline, teardown coverage, AAA engine wiring, horror-chrome art direction, legacy-deletion lock, icon-registry resolution).
 - Roblox-aware static analysis passed with luau-lsp 1.70.1, an auto-generated Roblox instance sourcemap, and the `globalTypes.None.d.luau` definitions downloaded during this build. The analyzer reported only its informational definition-load message and a file-watcher warning, not application diagnostics.
 - Bridge stand-in (retargeted at live `GameBridge` + real `UIStore`/`Trove`): preview isolation, server-snapshot schema whitelist, field mapping, push throttle, feedback events, quest/purchase/equip/claim flows, cooldown gate, countdown and teardown.
 - Animator stand-in: a shared animation clock, unsubscription, replacing an in-progress count-up, and teardown.

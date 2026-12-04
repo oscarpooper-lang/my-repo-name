@@ -131,10 +131,32 @@ for f in luau_files:
     if re.search(r'Controllers["\']?\s*\)?:WaitForChild\(["\']InputBindings["\']\)', txt):
         errors.append(f"[LEGACY] {f.relative_to(root)} requires deleted module InputBindings")
 
+# Gate 11: Static icon references must resolve to registered IconRegistry names.
+# Dynamic icons (server catalog data, ability-config ingress) intentionally
+# fall back to the "Missing icon" badge at runtime; only static refs are gated.
+reg_txt = (root / "Core/IconRegistry.luau").read_text(encoding="utf-8")
+registered = set(re.findall(r"^\t(\w+)\s*=\s*(?:atlasCell|placeholder)\(", reg_txt, re.M))
+assert registered, "IconRegistry name census failed"
+for f in luau_files:
+    if f.name == "IconRegistry.luau":
+        continue
+    for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        refs = []
+        for m in re.finditer(r"(?<![\w])Icon\s*=", line):
+            segment = line[m.end():].split(",", 1)[0]
+            refs.extend(re.findall(r'"([^"]+)"', segment))
+        for m in re.finditer(r"IconRegistry\.(?:Create|Get)\(", line):
+            refs.extend(re.findall(r'"([^"]+)"', line[m.end():]))
+        for m in re.finditer(r"(?:makeKeyPill|makeAutoPill)\(\"", line):
+            refs.extend(re.findall(r'"([^"]+)"', line[m.end():].split(",", 1)[0]))
+        for ref in refs:
+            if ref not in registered:
+                errors.append(f"[ICON] {f.relative_to(root)}:{i} unregistered icon '{ref}'")
+
 if errors:
     print("QUALITY GATES FAILED:")
     for e in errors:
         print("  -", e)
     sys.exit(1)
 
-print(f"PASS: All 10 quality gates passed across {len(luau_files)} --!strict Luau modules.")
+print(f"PASS: All 11 quality gates passed across {len(luau_files)} --!strict Luau modules.")
