@@ -158,6 +158,39 @@ assert(not inputCtl.Set("DASH", "W"), "reserved key accepted")
 inputCtl.Reset()
 assert(store.Get("InputBindings").DASH == "LeftShift", "keybind reset failed")
 
+-- 8b. Remap UI capture path: click a keybind button, then press a key.
+-- (Section 7 closed via the backdrop, so the tab is still selected: the
+-- first fire deselects, the second reopens.)
+settingsBtn.Activated:Fire()
+settingsBtn.Activated:Fire()
+assert(settingsModal.Visible, "settings modal did not reopen")
+local dashBtn = nil
+for _, d in ipairs(settingsModal:GetDescendants()) do
+    if d:IsA("TextLabel") and string.find(d.Text, "Air Dash", 1, true) then
+        for _, c in ipairs(d.Parent:GetChildren()) do
+            if c:IsA("TextButton") then dashBtn = c; break end end
+    end
+end
+assert(dashBtn, "dash keybind button missing")
+dashBtn.Activated:Fire()
+assert(store.Get("InputBindings").DASH == "LeftShift", "capture rebound early")
+services.UserInputService.InputBegan:Fire({UserInputType = Enum.UserInputType.Keyboard, KeyCode = {Name = "F"}})
+assert(store.Get("InputBindings").DASH == "F", "capture did not rebind")
+dashBtn.Activated:Fire()
+services.UserInputService.InputBegan:Fire({UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.Escape})
+assert(store.Get("InputBindings").DASH == "F", "cancel rebound")
+dashBtn.Activated:Fire()
+services.UserInputService.InputBegan:Fire({UserInputType = Enum.UserInputType.Keyboard, KeyCode = {Name = "C"}})
+assert(store.Get("InputBindings").DASH == "F", "conflict rebound")
+local conflictShown = false
+for _, d in ipairs(settingsModal:GetDescendants()) do
+    if d:IsA("TextLabel") and d.Text == "Already bound to SLIDE." then conflictShown = true end
+end
+assert(conflictShown, "conflict message missing")
+inputCtl.Reset()
+settingsModal.Activated:Fire()
+assert(not settingsModal.Visible, "settings modal did not close")
+
 -- 9. Role/phase wiring incl. touch controls, mocks and results countdown.
 store.Patch({ PlayerRole = "RUNNER", RoundPhase = "ACTIVE", RoundTimeRemaining = 120 })
 assert(playerGui:FindFirstChild("RFM_RunnerHUD").Enabled, "runner HUD did not enable")
